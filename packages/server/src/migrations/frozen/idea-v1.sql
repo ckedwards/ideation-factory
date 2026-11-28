@@ -19,6 +19,7 @@ CREATE TABLE draft_held (key TEXT PRIMARY KEY, change TEXT NOT NULL, by TEXT NOT
 CREATE TABLE draft_authors (block TEXT NOT NULL, by TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (block, by));
 CREATE TABLE draft_file_changes (key TEXT PRIMARY KEY, seq INTEGER NOT NULL, change TEXT NOT NULL, by TEXT NOT NULL, at INTEGER NOT NULL);
 CREATE TABLE draft_moved (seq INTEGER PRIMARY KEY, words TEXT NOT NULL, by TEXT NOT NULL, at INTEGER NOT NULL);
+CREATE TABLE draft_images ( path TEXT PRIMARY KEY, hash TEXT NOT NULL, bytes INTEGER NOT NULL, type TEXT NOT NULL CHECK (type IN ('image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/svg+xml')), width INTEGER, height INTEGER, by TEXT NOT NULL, at INTEGER NOT NULL );
 CREATE TABLE draft_restore_points ( seq INTEGER PRIMARY KEY, version INTEGER NOT NULL, why TEXT NOT NULL CHECK (why IN ('quiet', 'left', 'agent', 'discard', 'overwrite', 'restore')), by TEXT, at INTEGER NOT NULL, change INTEGER NOT NULL, changes INTEGER NOT NULL, who TEXT NOT NULL, first TEXT, more INTEGER NOT NULL, undone INTEGER NOT NULL, bytes INTEGER NOT NULL, draft TEXT );
 CREATE TABLE writes (key TEXT PRIMARY KEY, result TEXT NOT NULL, at INTEGER NOT NULL);
 CREATE INDEX writes_at ON writes (at);

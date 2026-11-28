@@ -152,6 +152,20 @@ export interface IdeaDB {
    */
   draft_moved: { seq: Generated<number>; words: string; by: string; at: number }
   /**
+   * Images uploaded into the draft (docs: Image uploads): each at the path the actor chose for it, by
+   * content hash, until the draft is committed (those its text still shows join the version) or discarded
+   */
+  draft_images: {
+    path: string
+    hash: string
+    bytes: number
+    type: string
+    width: number | null
+    height: number | null
+    by: string
+    at: number
+  }
+  /**
    * The draft as it was, kept on purpose so a bad edit or a discard can be taken back
    * (docs/architecture.md, Restore points): taken once it's been quiet, when someone who changed it
    * leaves it, and before an agent changes it or someone discards, overwrites or restores it.
@@ -234,6 +248,7 @@ export const IDEA_COLUMNS = {
   draft_authors: ['block', 'by', 'at'],
   draft_file_changes: ['key', 'seq', 'change', 'by', 'at'],
   draft_moved: ['seq', 'words', 'by', 'at'],
+  draft_images: ['path', 'hash', 'bytes', 'type', 'width', 'height', 'by', 'at'],
   draft_restore_points: [
     'seq',
     'version',
@@ -388,6 +403,16 @@ const MIGRATIONS: Migration[] = [
     `CREATE TABLE draft_authors (block TEXT NOT NULL, by TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (block, by))`,
     `CREATE TABLE draft_file_changes (key TEXT PRIMARY KEY, seq INTEGER NOT NULL, change TEXT NOT NULL, by TEXT NOT NULL, at INTEGER NOT NULL)`,
     `CREATE TABLE draft_moved (seq INTEGER PRIMARY KEY, words TEXT NOT NULL, by TEXT NOT NULL, at INTEGER NOT NULL)`,
+    `CREATE TABLE draft_images (
+      path TEXT PRIMARY KEY,
+      hash TEXT NOT NULL,
+      bytes INTEGER NOT NULL,
+      type TEXT NOT NULL CHECK (type IN ('image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/svg+xml')),
+      width INTEGER,
+      height INTEGER,
+      by TEXT NOT NULL,
+      at INTEGER NOT NULL
+    )`,
     `CREATE TABLE draft_restore_points (
       seq INTEGER PRIMARY KEY,
       version INTEGER NOT NULL,
