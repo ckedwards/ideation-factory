@@ -27,6 +27,8 @@ export interface TreeFile {
   was?: string | null
   /** Open comments on it. */
   comments?: number
+  /** No ⋯ on its row: an image, until renaming and deleting images from the tree is built. */
+  fixed?: boolean
 }
 
 export interface FolderNode {

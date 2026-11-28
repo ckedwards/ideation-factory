@@ -2,12 +2,21 @@ import { useState } from 'react'
 import { Button } from '../controls/Button.tsx'
 
 // An image a file refers to, as the page found it for the version shown.
-// uploaded: the cli uploaded it with that version, so it's shown from here.
+// uploaded: it's part of that version (or staged in the draft), so it's shown
+// from here, holding its space from its pixel size while it loads.
 // not-uploaded: it's in the repository but wasn't uploaded, and why ("14.2 MB
 // is over this deployment's 10 MB image limit", "not found").
 // external: hosted on another site.
 export type ImageMedia =
-  | { status: 'uploaded'; src: string; name: string; bytes: number }
+  | {
+      status: 'uploaded'
+      src: string
+      name: string
+      bytes: number
+      /** Its size in pixels, when known: the page holds its space before it loads. */
+      width?: number | null
+      height?: number | null
+    }
   | { status: 'not-uploaded'; reason: string }
   | { status: 'external'; src: string }
 
@@ -47,7 +56,12 @@ export function MarkdownImage({ alt, media, externalImages }: MarkdownImageProps
   if (media.status === 'uploaded') {
     return (
       <span className="md-image">
-        <img src={media.src} alt={alt} loading="lazy" />
+        <img
+          src={media.src}
+          alt={alt}
+          loading="lazy"
+          {...(media.width && media.height ? { width: media.width, height: media.height } : {})}
+        />
         <span className="md-image-caption">
           {alt && <>{alt} · </>}
           {media.name} · {formatBytes(media.bytes)}

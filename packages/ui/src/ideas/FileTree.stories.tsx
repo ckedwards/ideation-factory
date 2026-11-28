@@ -274,3 +274,25 @@ export const Keys: Story = {
     await userEvent.keyboard('{Escape}')
   },
 }
+
+/**
+ * An idea's images, each a row in its folder with a picture's icon, so the tree matches what sync
+ * pushed. No ⋯ on them, nor on a folder of images only, until renaming and deleting images is built.
+ */
+export const WithImages: Story = {
+  args: {
+    files: [
+      file('f1', 'docs/offline.md'),
+      { ...file('i1', 'docs/images/sync-flow.png'), fixed: true },
+      { ...file('i2', 'docs/images/costs.png', { state: 'new' }), fixed: true },
+      file('f2', 'notes.md'),
+    ],
+    closed: [],
+  },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByRole('treeitem', { name: /^costs\.png ?, new/ })).toBeVisible()
+    await expect(canvas.queryByRole('button', { name: 'docs/images/sync-flow.png: actions' })).toBeNull()
+    await expect(canvas.queryByRole('button', { name: 'docs/images: actions' })).toBeNull()
+    await expect(canvas.getByRole('button', { name: 'docs/offline.md: actions' })).toBeInTheDocument()
+  },
+}
