@@ -74,6 +74,8 @@ import { $prose, $view } from '@milkdown/kit/utils'
 import { sanitizeHtml, SLOT } from '../document/html.ts'
 import { drawnHtmlRun, drawnSchemas, htmlMark } from './drawing.ts'
 import { type ImageOptions, imageView, type ImageViews } from './images.ts'
+import { createUploads, type UploadOptions } from './uploads.ts'
+import { dropCursor } from '@milkdown/kit/prose/dropcursor'
 import { clipboardIdentity, type MovedWords } from './identity.ts'
 import type { LiveDoc } from './live.ts'
 import { type Block, type Codec, createCodec, type IdentifiedBlock, type Flavor, writeOptions } from './model.ts'
@@ -96,6 +98,8 @@ export type Action =
   | 'undo'
   | 'redo'
   | 'code-block'
+  /** Pick image files to upload (a page's, when it can upload). */
+  | 'image'
 
 export type TableOp =
   | 'row-above'
@@ -109,7 +113,7 @@ export type TableOp =
   | 'delete-column'
   | 'delete-table'
 
-export interface RichOptions extends ImageOptions {
+export interface RichOptions extends ImageOptions, UploadOptions {
   /** Where the editor draws itself. */
   root: HTMLElement
   /** The Markdown it opens with. Its style is the style changed blocks are written in. */
@@ -182,7 +186,7 @@ export interface RichEditor {
   markComments: (marks: PageMark[]) => void
   /** The comment that's active, lit: the one its card is open for. */
   activeComment: (id: string | null) => void
-  run: (action: Exclude<Action, 'link' | 'table' | 'heading'>) => void
+  run: (action: Exclude<Action, 'link' | 'table' | 'heading' | 'image'>) => void
   /** The caret's block made a heading of this level, 1 to 6, or back into text with 0. */
   heading: (level: number) => void
   /** A new table of this size where the caret is, and the caret into its first cell. Rows count the header. */
@@ -208,6 +212,8 @@ export interface RichEditor {
   dom: () => HTMLElement
   /** Draws its images again: what their addresses show has changed (the idea's images read again). */
   redrawImages: () => void
+  /** Uploads image files (the Image button's), to go in after the block the caret's in. */
+  addImages: (files: File[]) => void
   destroy: () => void
 }
 
@@ -451,7 +457,47 @@ export async function createRichEditor(options: RichOptions): Promise<RichEditor
   let loading = false
   // images drawn as the page draws them, each told when what its address shows changes
   const imageViews: ImageViews = new Set()
-  const images = $view(imageSchema.node, () => imageView(() => latest.options, imageViews))
+  // Replace, on a selected image: another file, picked and uploaded, the image pointed at it (a new file,
+  // so nothing changes under a co-editor's feet)
+  const replaceByUpload: NonNullable<ImageOptions['onReplaceImage']> = ({ setSrc, failed }) => {
+    const send = latest.options.onUploadImage
+    if (!send) {
+      return
+    }
+    const input = document.createElement('input')
+    input.type = 'file'
+    input.accept = 'image/png,image/jpeg,image/gif,image/webp,image/svg+xml'
+    input.addEventListener('change', () => {
+      const file = input.files?.[0]
+      if (!file) {
+        return
+      }
+      const limit = latest.options.maxImageBytes
+      if (limit && file.size > limit) {
+        failed(`${file.name} is too big for this site.`)
+        return
+      }
+      send(file, { name: file.name, progress: () => {}, signal: new AbortController().signal }).then(
+        ({ link }) => setSrc(link),
+        (error: unknown) =>
+          failed(
+            error instanceof Error && error.name === 'UploadRefused' ? error.message : `${file.name} didn't upload.`,
+          ),
+      )
+    })
+    input.click()
+  }
+  const imageOptions = (): ImageOptions => ({
+    image: latest.options.image,
+    externalImages: latest.options.externalImages,
+    onReplaceImage: latest.options.onReplaceImage ?? (latest.options.onUploadImage ? replaceByUpload : undefined),
+  })
+  const images = $view(imageSchema.node, () => imageView(imageOptions, imageViews))
+  // images pasted, dropped or picked, uploading over the text until they're in; a line shows where a
+  // dragged file lands
+  const uploads = createUploads(() => latest.options)
+  const uploading = $prose(() => uploads.plugin)
+  const dropLine = $prose(() => dropCursor({ class: 'md-drop-line', width: 2 }))
 
   // the keys, as the design has them (Milkdown's own differ): these run before Milkdown's
   const keys = $prose((ctx) => {
@@ -892,6 +938,8 @@ export async function createRichEditor(options: RichOptions): Promise<RichEditor
     .use(drawnSchemas)
     .use(htmlRunView)
     .use(images)
+    .use(uploading)
+    .use(dropLine)
     .use(history)
     // a page keeps its blocks' identities through the clipboard, ahead of Milkdown's paste
     .use(
@@ -1281,6 +1329,7 @@ export async function createRichEditor(options: RichOptions): Promise<RichEditor
     rewritten: () =>
       codec.opened.nodes.map((node) => ({ source: codec.opened.origin.get(node)!.source, written: serialize(node) })),
     dom: () => view().dom,
+    addImages: (files) => uploads.add(view(), files),
     redrawImages: () => {
       for (const image of imageViews) {
         image.redraw()

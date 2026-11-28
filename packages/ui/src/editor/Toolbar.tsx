@@ -103,6 +103,16 @@ export const ACTIONS: Record<Action, ActionInfo> = {
       </>,
     ),
   },
+  image: {
+    label: 'Image',
+    icon: svg(
+      <>
+        <rect x="3" y="4" width="18" height="16" rx="2" />
+        <path d="m3 17 5-5 4 4 2.5-2.5L21 18" />
+        <circle cx="15.5" cy="8.5" r="1.5" />
+      </>,
+    ),
+  },
   undo: { label: 'Undo', keys: '⌘Z', icon: svg(<path d="M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />) },
   redo: { label: 'Redo', keys: '⌘⇧Z', icon: svg(<path d="m15 14 5-5-5-5M20 9H9.5a5.5 5.5 0 0 0 0 11H13" />) },
   'code-block': {
@@ -289,6 +299,8 @@ export interface ToolbarProps {
   inTable: boolean
   /** The Markdown side is showing. */
   markdown: boolean
+  /** A page that can upload images: the Image button, after Table. */
+  images?: boolean
   onMarkdown: (on: boolean) => void
   onAction: (action: Action) => void
   /** The level of the heading the caret's in (0 in text), or null where that isn't known (the Markdown side). */
@@ -318,7 +330,15 @@ export interface ToolbarProps {
 
 export function Toolbar(props: ToolbarProps) {
   const tag = usePopupTag()
-  const groups = props.flavor === 'inline' ? INLINE : props.flavor === 'page' ? PAGE : FULL
+  // a page that can upload has the Image button, after Table
+  const groups =
+    props.flavor === 'inline'
+      ? INLINE
+      : props.flavor === 'page'
+        ? props.images
+          ? PAGE.map((group) => (group.includes('table') ? [...group, 'image' as const] : group))
+          : PAGE
+        : FULL
   const narrow = props.flavor === 'full'
   const hidden = groups.flat().filter((a) => narrow && !NARROW.has(a))
   // the one button that takes Tab; the arrow keys move it
@@ -427,7 +447,7 @@ export function Toolbar(props: ToolbarProps) {
         type="button"
         {...common}
         {...keepFocus}
-        aria-pressed={props.markdown || ['table', 'undo', 'redo'].includes(action) ? undefined : on}
+        aria-pressed={props.markdown || ['table', 'undo', 'redo', 'image'].includes(action) ? undefined : on}
         aria-haspopup={action === 'table' ? 'dialog' : undefined}
         onClick={(event) => {
           if (off) {
