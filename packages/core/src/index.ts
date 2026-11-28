@@ -45,6 +45,11 @@ export {
 export { contentHash } from './hash.ts'
 export {
   checkImage,
+  imageBytes,
+  imagePathFor,
+  imagesOf,
+  isSkipped,
+  type VersionImageEntry,
   IMAGE_TYPE_LIST,
   IMAGE_TYPES,
   type ImageInfo,
