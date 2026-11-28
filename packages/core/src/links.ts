@@ -217,20 +217,32 @@ export function imagePaths(path: string, source: string): string[] {
     }
   }
   visit(tree)
-  const folder = folderOf(path)
   const found = new Set<string>()
   for (const image of images) {
     const node = image.type === 'imageReference' ? definitions.get(image.identifier.toLowerCase()) : image
     const address = node ? addressOf(source, node) : null
-    if (!address || !isRelative(address.raw)) {
+    if (!address) {
       continue
     }
-    const target = resolve(folder, decode(splitAddress(address.raw).path))
-    if (target && !target.startsWith('../') && target !== '..') {
+    const target = imageTarget(path, address.raw)
+    if (target) {
       found.add(target)
     }
   }
   return [...found]
+}
+
+/**
+ * Where an image's address, as a file's Markdown has it (`images/a.png`, `../logo.svg`), is in the
+ * idea: a path from its top, or null for an address that isn't the idea's (another site's, `data:`,
+ * from the root, or above the idea's top).
+ */
+export function imageTarget(path: string, address: string): string | null {
+  if (!isRelative(address)) {
+    return null
+  }
+  const target = resolve(folderOf(path), decode(splitAddress(address).path))
+  return target && target !== '..' && !target.startsWith('../') ? target : null
 }
 
 /** The relative addresses in a file's links, images and link definitions. */
