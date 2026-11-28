@@ -30,7 +30,7 @@ const upload = async (who: string, idea: string, page: string, name: string | un
     new Request(`${TEST_URL}${uploadImagePath({ idea, page, name })}`, {
       method: 'POST',
       headers: { authorization: `Bearer ${(await signIn(app, handle(who))).jwt}` },
-      body,
+      body: new Blob([body as Uint8Array<ArrayBuffer>]),
     }),
   )
 const get = (address: string) => app(new Request(`${TEST_URL}${address}`))
