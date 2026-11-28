@@ -32,6 +32,7 @@ import type { DraftVersion } from './VersionList.tsx'
 import { type EarlierDraft, EarlierDraftBand, EarlierDraftDialogs } from './EarlierDrafts.tsx'
 import { filesChanged, rowsOf } from './draft-rows.ts'
 import { commitRows } from './commit-files.ts'
+import { imageResolver, imagesQuery } from './images.ts'
 import { type FileView, personOf, type Placement, type Thread } from './view.ts'
 
 export type Draft = Output<Operations['getDraft']>
@@ -105,6 +106,9 @@ export function useEditing(args: UseEditingArgs): Editing | null {
   const [comparedWith, setComparedWith] = useState<number | null>(null)
   const previewing = comparedWith !== null
   const setPreviewing = (on: boolean) => setComparedWith(on && draft ? draft.version : null)
+  // the draft's images (uploaded into it, then the latest version's), and the version it's compared with's
+  const draftImages = useQuery({ ...imagesQuery(idea, 'draft'), enabled: draft !== undefined })
+  const comparedImages = useQuery({ ...imagesQuery(idea, comparedWith ?? 0), enabled: comparedWith !== null })
   // an earlier version's files, to compare with (the latest's are the page's own)
   const earlier = useQuery({
     ...filesQuery(idea, comparedWith ?? 0),
@@ -357,11 +361,15 @@ export function useEditing(args: UseEditingArgs): Editing | null {
   const compared = (id: string) => {
     const before = compareFiles.find((f) => f.file === id)?.content ?? ''
     const after = draft.files.find((f) => f.file === id)?.content ?? ''
+    const path = draft.files.find((f) => f.file === id)?.path ?? ''
     return (
       <Redline
         base={{ source: before, tree: markdownTree(before) }}
         current={{ source: after, tree: markdownTree(after) }}
         renderCode={renderMermaid}
+        image={imageResolver(path, draftImages.data)}
+        baseImage={imageResolver(path, comparedImages.data)}
+        externalImages={draftImages.data?.externalImages ?? 'click'}
       />
     )
   }
@@ -403,11 +411,14 @@ export function useEditing(args: UseEditingArgs): Editing | null {
     }
     const now = draft.files.find((f) => f.file === id)?.content ?? ''
     const then = shownPoint.data.files.find((f) => f.file === id)?.content ?? ''
+    const resolve = imageResolver(draft.files.find((f) => f.file === id)?.path ?? '', draftImages.data)
     return (
       <Redline
         base={{ source: now, tree: markdownTree(now) }}
         current={{ source: then, tree: markdownTree(then) }}
         renderCode={renderMermaid}
+        image={resolve}
+        externalImages={draftImages.data?.externalImages ?? 'click'}
       />
     )
   }

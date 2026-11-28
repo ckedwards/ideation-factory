@@ -6,7 +6,7 @@
 // and accept suggestions into it.
 // The routes say which version, which file and what to compare against.
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { type Anchor, parseMarkdown, suggestionSource } from '@ideaf/core'
+import { type Anchor, imagePaths, isImagePath, parseMarkdown, suggestionSource } from '@ideaf/core'
 import { type FileTreeFile, type NameBox, RelativeTime, type RowMenuItem, Toast } from '@ideaf/ui'
 import { useLiveSuspenseQuery } from '@tanstack/react-db'
 import { useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
@@ -18,6 +18,8 @@ import type { IdeaLinks } from './links.ts'
 import { useEditing } from './editing.tsx'
 import { commentsOf } from './live.ts'
 import { commentsQuery, draftQuery, filesQuery, ideaQuery, outlineQuery, reviewsQuery } from './queries.ts'
+import { imageResolver, imagesQuery, isStored, type StoredImage } from './images.ts'
+import { ImageFile } from './ImageFile.tsx'
 import { commentInfo, commentWrites, usePeople } from './shared.tsx'
 import { VersionBanner } from './VersionBanner.tsx'
 import { DocToolbar } from './DocToolbar.tsx'
@@ -151,6 +153,15 @@ export function IdeaView({ id, links, v, base: wantedBase, file: path, comment: 
   // the version in a link: none for the latest, so the link follows new ones
   const shownV = older ? version : undefined
   const baseFile = base !== null ? baseFiles.data?.files.find((f) => f.file === file.id) : undefined
+  // the images of the version shown, and of the one it's compared with
+  const shownImages = useQuery(imagesQuery(id, version))
+  const baseImages = useQuery({ ...imagesQuery(id, base ?? 0), enabled: base !== null })
+  const draftImages = useQuery({ ...imagesQuery(id, 'draft'), enabled: editing && drafting !== null })
+  const images = {
+    image: imageResolver(file.path, shownImages.data),
+    ...(base !== null ? { baseImage: imageResolver(baseFile?.path ?? file.path, baseImages.data) } : {}),
+    external: shownImages.data?.externalImages ?? 'click',
+  }
   // a selection in a file as a text anchor, in the plain text comments are matched in
   const anchorIn = (
     at: FileView,
@@ -379,7 +390,8 @@ export function IdeaView({ id, links, v, base: wantedBase, file: path, comment: 
     // only when the path the draft gives it changes, or the draft's opened or closed
   }, [draftPath, path])
   // an address no file has now: the file that had it before (renamed or moved since), where it is now
-  const lost = !!path && !older && base === null && !views.some((f) => f.view.path === path) && !inDraft
+  const lost =
+    !!path && !older && base === null && !views.some((f) => f.view.path === path) && !inDraft && !isImagePath(path)
   useEffect(() => {
     if (!lost || !path) {
       return
@@ -475,6 +487,43 @@ export function IdeaView({ id, links, v, base: wantedBase, file: path, comment: 
     onAddToDraft: addToDraft,
     onReject: writes.reject,
   }
+  // the idea's images: rows in the tree, each in its folder, and one opened from it in place of a page's
+  // text. While the draft's open, those its text shows (new ones marked), and the version's it no longer
+  // does, struck through, as committing leaves them out; otherwise the version's
+  const imageList = viewing ? draftImages.data : shownImages.data
+  const pageSources = viewing
+    ? viewing.files.map((f) => ({ path: f.path, content: f.content }))
+    : pulled.files.map((f) => ({ path: f.path, content: f.content }))
+  const shownIn = new Map<string, string[]>()
+  for (const page of pageSources) {
+    for (const image of page.content.includes('![') ? imagePaths(page.path, page.content) : []) {
+      shownIn.set(image, [...(shownIn.get(image) ?? []), page.path])
+    }
+  }
+  const imageHref = (to: string) => (viewing ? toFile(to) : links.files({ v: shownV, file: to }))
+  const imageRows: FileTreeFile[] = (imageList?.images ?? []).filter(isStored).flatMap((image): FileTreeFile[] => {
+    const staged = 'staged' in image && image.staged === true
+    const used = shownIn.has(image.path)
+    // uploaded into the draft and not shown by it: committing leaves it out, so it isn't listed
+    if (viewing && staged && !used) {
+      return []
+    }
+    return [
+      {
+        id: `image:${image.path}`,
+        path: image.path,
+        href: imageHref(image.path),
+        state: viewing ? (staged ? 'new' : used ? null : 'deleted') : null,
+        fixed: true,
+      },
+    ]
+  })
+  const openedImage =
+    path && isImagePath(path)
+      ? imageList?.images.find((i): i is StoredImage => isStored(i) && i.path === path)
+      : undefined
+  const pagesShowing = (image: string) => (shownIn.get(image) ?? []).map((p) => ({ path: p, href: imageHref(p) }))
+
   // the focus view's pages: while the draft's in use, its files as the Files tree has them (new ones
   // too, renamed ones at their new paths, deleted ones marked), else the version's
   const stateOf = new Map(treeFiles.map((f) => [f.id, f.state ?? null]))
@@ -510,14 +559,26 @@ export function IdeaView({ id, links, v, base: wantedBase, file: path, comment: 
         // while the focus view's open, editing is in it: the page beneath doesn't open the file twice
         editing={focusPhase ? null : editor}
         files={{
-          files: treeFiles,
-          current: treeFiles.find((f) => f.id === file.id)?.path ?? file.path,
+          files: [...treeFiles, ...imageRows],
+          current: openedImage ? path! : (treeFiles.find((f) => f.id === file.id)?.path ?? file.path),
           closed: closedFolders,
           onClosedChange: setClosedFolders,
           ...(files.actions ? { actions: files.actions } : {}),
         }}
         source={file.source}
         compare={base !== null && baseFiles.data ? { base, source: baseFile?.content ?? '' } : null}
+        images={images}
+        shownInstead={
+          openedImage ? (
+            <ImageFile
+              image={openedImage}
+              usedBy={pagesShowing(openedImage.path)}
+              staged={'staged' in openedImage && openedImage.staged === true}
+            />
+          ) : path && isImagePath(path) ? (
+            <p className="idea-image-missing">{imageList ? `No image is at ${path}.` : 'Opening…'}</p>
+          ) : undefined
+        }
         showSource={showSource}
         banner={
           <>
@@ -654,6 +715,11 @@ export function IdeaView({ id, links, v, base: wantedBase, file: path, comment: 
               <RelativeTime at={at} />
             </>
           }
+          // the draft's images on the draft's pages, while it's open; the version's otherwise
+          images={(path) => ({
+            image: imageResolver(path, viewing ? draftImages.data : shownImages.data),
+            external: shownImages.data?.externalImages ?? 'click',
+          })}
           pages={focusViews.map(({ view: at, titles: named, state, path: shownPath }) => ({
             id: at.id,
             path: shownPath,

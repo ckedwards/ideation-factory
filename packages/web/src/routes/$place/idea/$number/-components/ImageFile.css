@@ -1,0 +1,45 @@
+.image-file {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  font-family: var(--font-ui);
+}
+/* as a page's line: its path, then what it is */
+.image-file-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: baseline;
+  padding-bottom: var(--space-2);
+  border-bottom: var(--hairline) solid var(--rule);
+  font-size: var(--text-sm);
+}
+.image-file-line code {
+  font-family: var(--font-mono);
+}
+.image-file-facts {
+  color: var(--ink-2);
+}
+/* its own size, never wider than the column; its space held while it loads */
+.image-file-picture {
+  justify-self: start;
+  max-width: 100%;
+  height: auto;
+  border: var(--hairline) solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.image-file-uses {
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+}
+.image-file-uses p {
+  margin: 0 0 var(--space-1);
+}
+.image-file-uses ul {
+  margin: 0;
+  padding-left: var(--space-4);
+}
+.image-file-uses a {
+  color: var(--accent);
+}

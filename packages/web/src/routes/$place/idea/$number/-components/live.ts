@@ -5,6 +5,7 @@ import type { QueryClient } from '@tanstack/react-query'
 import { api } from '../../../../../api.ts'
 import { accessToken } from '../../../../../session.ts'
 import { type CommentsCollection, commentsCollection } from './comments.ts'
+import { imagesQuery } from './images.ts'
 import { draftQuery, ideaQuery, restorePointsQuery, reviewsQuery } from './queries.ts'
 
 const collections = new Map<string, CommentsCollection>()
@@ -23,6 +24,8 @@ export function commentsOf(idea: string, queryClient: QueryClient): CommentsColl
       onDraft: (uncommitted) => {
         queryClient.setQueryData(ideaQuery(idea).queryKey, (was) => (was ? { ...was, uncommitted } : was))
         void queryClient.invalidateQueries({ queryKey: draftQuery(idea).queryKey, exact: true })
+        // an image uploaded into it, or the draft committed or discarded
+        void queryClient.invalidateQueries({ queryKey: imagesQuery(idea, 'draft').queryKey, exact: true })
       },
       // its earlier drafts, listed under the draft while it's open
       onRestorePoints: () =>
