@@ -27,7 +27,7 @@ import type { LiveDoc, LiveStatus } from '@ideaf/ui/editor/live'
 import { useBlocker } from '@tanstack/react-router'
 import { api } from '../../../../../api.ts'
 import type { DraftLive } from './draft-live.ts'
-import { type IdeaImages, imageResolver } from './images.ts'
+import { type IdeaImages, imageResolver, uploadImage } from './images.ts'
 import type { Draft, EditingView } from './editing.tsx'
 import { needsALook, type Sent, sendEach } from './long-gap.ts'
 import { LongGapReview } from './LongGapReview.tsx'
@@ -498,6 +498,9 @@ export function DraftEditor(props: DraftEditorProps) {
         status={statusText}
         image={image}
         externalImages={props.images?.externalImages ?? 'click'}
+        // images pasted, dropped or picked go up for this page, into images/ beside it
+        onUploadImage={(picked, how) => uploadImage(props.idea, file.file, picked, how)}
+        {...(props.images ? { maxImageBytes: props.images.maxImageBytes } : {})}
         onSwitch={onSwitch}
         onSide={setMarkdownSide}
         onChange={(next) => {
