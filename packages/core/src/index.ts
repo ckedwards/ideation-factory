@@ -13,7 +13,8 @@
 // - An idea's draft: changes on the latest version, checked as they're built (draft.ts)
 // - An editor's blocks, as they are on screen, turned into draft changes (changes.ts)
 // - What a suggested edit replaces, and the command accepting it applies (suggest.ts)
-// - The link fixes renaming or moving files needs (links.ts)
+// - The link fixes renaming or moving files needs, and the images a file shows (links.ts)
+// - An idea's images: their types and pixel sizes, from their bytes (images.ts)
 
 export { applyBatch, type BatchResult, type Conflict, type ConflictReason, type StepResult } from './apply.ts'
 export { blocksOfSource, type DraftChanges, draftChanges, type EditorBlock, type MovedWords } from './changes.ts'
@@ -34,6 +35,7 @@ export { type BlockEdit, blockEdit } from './edit.ts'
 export {
   filesInFolder,
   folderRenames,
+  imagePaths,
   type LinkFix,
   linkFixes,
   type Rename,
@@ -41,6 +43,19 @@ export {
   renameFixCommands,
 } from './links.ts'
 export { contentHash } from './hash.ts'
+export {
+  checkImage,
+  IMAGE_TYPE_LIST,
+  IMAGE_TYPES,
+  type ImageInfo,
+  imagePathProblem,
+  type ImageType,
+  imageTypeOfPath,
+  isImagePath,
+  readImage,
+  type SkippedImage,
+  type VersionImage,
+} from './images.ts'
 export {
   type Anchor,
   type AnchorInput,
@@ -52,6 +67,7 @@ export {
   type Idea,
   type IdeaFile,
   pathProblem,
+  pathShapeProblem,
   textAnchor,
 } from './idea.ts'
 export {
