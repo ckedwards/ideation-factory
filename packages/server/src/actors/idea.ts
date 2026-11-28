@@ -200,6 +200,8 @@ export const idea = actor({
     restorePoint: (c, point: number) => read(() => serviceOf(c).restorePoint(point)),
     reviews: (c, viewer?: string | null) => read(() => serviceOf(c).reviews(viewer)),
     findFile: (c, path: string) => read(() => serviceOf(c).findFile(path)),
+    /** A version's images, or the draft's (those uploaded into it, then the latest version's). */
+    imageList: (c, which?: number | 'draft') => read(() => serviceOf(c).imageList(which)),
     /** Whether the idea refers to an image's content (a version's, or staged in the draft), and its type. */
     image: (c, hash: string) => read(() => serviceOf(c).image(hash)),
     suggestionSource: (c, file: string, start: number, end: number) =>

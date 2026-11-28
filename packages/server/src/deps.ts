@@ -14,6 +14,8 @@ export interface NodeDeps {
   auth: AuthSettings
   /** Null when the deployment sends no notification emails. */
   email: NotificationEmail | null
+  /** Images from other sites: shown after a click (the default), always, or never. */
+  externalImages?: 'click' | 'always' | 'never'
 }
 
 let current: NodeDeps | null = null
