@@ -252,8 +252,34 @@ export const operations = {
       gitHint: GitHint.optional(),
       /** Upload even though it overwrites changes in the idea's draft (draft_outdated said which): a force push. */
       overwriteDraft: z.boolean().optional(),
+      /**
+       * The images the Markdown refers to: each uploaded already (by hash, with upload_image's store mode;
+       * missing_images says which the idea lacks), or why it wasn't (too big, not found). They're the
+       * version's images, with the version before's for any the Markdown refers to and this doesn't name.
+       */
+      images: z
+        .array(
+          z.union([
+            z.strictObject({ path: z.string().min(1).max(512), hash: z.string().regex(/^[0-9a-f]{64}$/) }),
+            z.strictObject({ path: z.string().min(1).max(512), reason: z.string().min(1).max(500) }),
+          ]),
+        )
+        .max(1000)
+        .optional(),
     }),
     output: VersionResult,
+  }),
+
+  missingImages: defineOperation({
+    name: 'missing_images',
+    summary: 'Which images to upload',
+    description:
+      'Of these image contents (SHA-256 hashes), those the idea has no copy of yet: upload them before naming them in a sync. The rest a sync can name as they are.',
+    method: 'POST',
+    path: '/ideas/{idea}/images/missing',
+    kind: 'read',
+    input: z.strictObject({ idea: IdeaId, hashes: z.array(z.string().regex(/^[0-9a-f]{64}$/)).max(1000) }),
+    output: z.object({ missing: z.array(z.string()) }),
   }),
 
   previewEdit: defineOperation({

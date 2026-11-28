@@ -42,17 +42,35 @@ export const uploadImageOperation = defineOperation({
   kind: 'write',
   input: z.strictObject({
     idea: z.string(),
-    /** The page it's for, by file ID. */
-    page: z.string(),
+    /** The page it's for, by file ID: it goes in images/ beside it. */
+    page: z.string().optional(),
     /** The file's own name; none for a pasted image, which takes the page's. */
     name: z.string().optional(),
+    /** Its path as the repository has it, for a sync into the draft: staged there. */
+    path: z.string().optional(),
+    /** Only stored, by hash, to name in a sync (with path, for its type). */
+    store: z.boolean().optional(),
   }),
   output: UploadedImage,
 })
 
-/** The address an image is uploaded to. */
-export const uploadImagePath = (input: { idea: string; page: string; name?: string | undefined }) => {
-  const query = new URLSearchParams({ page: input.page, ...(input.name ? { name: input.name } : {}) })
+/**
+ * The address an image is uploaded to: for a page (it goes in images/ beside it); at its own path, a
+ * sync into the draft's; or with `store`, only stored, to name in a sync.
+ */
+export const uploadImagePath = (input: {
+  idea: string
+  page?: string | undefined
+  name?: string | undefined
+  path?: string | undefined
+  store?: boolean | undefined
+}) => {
+  const query = new URLSearchParams({
+    ...(input.page ? { page: input.page } : {}),
+    ...(input.name ? { name: input.name } : {}),
+    ...(input.path ? { path: input.path } : {}),
+    ...(input.store ? { store: '1' } : {}),
+  })
   return `${API_PATH}/ideas/${encodeURIComponent(input.idea)}/images?${query}`
 }
 
