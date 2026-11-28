@@ -577,6 +577,7 @@ export function useEditing(args: UseEditingArgs): Editing | null {
             onUnsaved={unsavedIn(file.file)}
             marks={placed.marks}
             view={view}
+            images={draftImages.data}
             {...(args.lead ? { lead: args.lead } : {})}
           />
         ) : (
@@ -602,6 +603,7 @@ export function useEditing(args: UseEditingArgs): Editing | null {
           reread={reread}
           flush={flushFor(id)}
           onUnsaved={unsavedIn(id)}
+          images={draftImages.data}
           bare
         />
       ) : null,
