@@ -1,6 +1,15 @@
 // An idea's images (images.ts), and the images a file's Markdown shows (links.ts's imagePaths).
 import { describe, expect, test } from 'bun:test'
-import { checkImage, imagePathProblem, imageTypeOfPath, readImage } from './images.ts'
+import {
+  checkImage,
+  imageBytes,
+  imagePathFor,
+  imagePathProblem,
+  imagesOf,
+  imageTypeOfPath,
+  readImage,
+  type VersionImage,
+} from './images.ts'
 import { imagePaths } from './links.ts'
 
 const fixture = async (name: string) =>
@@ -97,5 +106,77 @@ describe('the images a file shows', () => {
       '![above](../../a.png) ![here](#top)',
     ].join('\n\n')
     expect(imagePaths('docs/offline.md', source)).toEqual([])
+  })
+})
+
+describe('where an uploaded image goes', () => {
+  const at = (page: string, name: string | null, taken: Array<[string, string | null]> = [], hash = 'h1') =>
+    imagePathFor({
+      page,
+      name,
+      type: name?.toLowerCase().endsWith('.jpg') ? 'image/jpeg' : 'image/png',
+      hash,
+      taken: new Map(taken),
+    })
+
+  test('in images/ beside the page, its own name tidied for a repository', () => {
+    expect(at('docs/offline.md', 'Flow Chart.PNG')).toEqual({ path: 'docs/images/flow-chart.png', reused: false })
+    expect(at('offline.md', 'Café menu (v2).jpg')).toEqual({ path: 'images/cafe-menu-v2.jpg', reused: false })
+    expect(at('offline.md', 'C:\\Users\\me\\shot.png').path).toBe('images/shot.png')
+  })
+
+  test('pasted, with no name: the page’s, numbered', () => {
+    expect(at('docs/offline.md', null).path).toBe('docs/images/offline-1.png')
+    expect(at('docs/offline.md', null, [['docs/images/offline-1.png', 'other']]).path).toBe('docs/images/offline-2.png')
+  })
+
+  test('a name taken: the same picture uses it again, a different one takes the next number', () => {
+    const taken: Array<[string, string | null]> = [['docs/images/flow-chart.png', 'h1']]
+    expect(at('docs/offline.md', 'flow chart.png', taken)).toEqual({ path: 'docs/images/flow-chart.png', reused: true })
+    expect(at('docs/offline.md', 'Flow-Chart.png', taken, 'h2')).toEqual({
+      path: 'docs/images/flow-chart-2.png',
+      reused: false,
+    })
+    // a page's path is taken too, whatever its case
+    expect(at('a.md', 'Notes.png', [['images/notes.png', null]]).path).toBe('images/notes-2.png')
+  })
+
+  test('an ending that isn’t its type’s gets the type’s', () => {
+    expect(at('a.md', 'diagram', []).path).toBe('images/diagram.png')
+  })
+})
+
+describe('a version’s images', () => {
+  const image = (path: string, hash: string, bytes = 10): VersionImage => ({
+    path,
+    hash,
+    bytes,
+    type: 'image/png',
+    width: 1,
+    height: 1,
+  })
+  const files = [
+    { path: 'docs/offline.md', source: '![a](images/a.png) ![b](images/b.png)' },
+    { path: 'notes.md', source: '![a again](docs/images/a.png) ![c](images/c.png)' },
+  ]
+
+  test('those the Markdown refers to, once each, from the first source that has them', () => {
+    const staged = [image('docs/images/a.png', 'new'), image('docs/images/unused.png', 'x')]
+    const before = [image('docs/images/a.png', 'old'), image('docs/images/b.png', 'b')]
+    expect(imagesOf(files, [staged, before], imagePaths)).toEqual([
+      image('docs/images/a.png', 'new'),
+      image('docs/images/b.png', 'b'),
+      { path: 'images/c.png', reason: 'not uploaded' },
+    ])
+  })
+
+  test('a skipped image keeps why; their bytes count only what’s stored', () => {
+    const images = imagesOf(
+      files,
+      [[{ path: 'images/c.png', reason: 'too big' }, image('docs/images/a.png', 'a', 5)]],
+      imagePaths,
+    )
+    expect(images).toContainEqual({ path: 'images/c.png', reason: 'too big' })
+    expect(imageBytes(images)).toBe(5)
   })
 })

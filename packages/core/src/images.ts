@@ -246,3 +246,85 @@ function svg(b: Uint8Array): ImageInfo | null {
   }
   return { type: 'image/svg+xml', width, height }
 }
+
+/** An image of a version, as stored, or one it refers to that wasn't uploaded. */
+export type VersionImageEntry = VersionImage | SkippedImage
+
+export const isSkipped = (image: VersionImageEntry): image is SkippedImage => 'reason' in image
+
+/**
+ * A version's images: those its files' Markdown refers to, each once, in order, from the first of
+ * `sources` that has its path (staged in the draft, then the version before, say). One nothing has
+ * is skipped as not uploaded. Images nothing refers to any more are left out: older versions keep them.
+ */
+export function imagesOf(
+  files: ReadonlyArray<{ path: string; source: string }>,
+  sources: ReadonlyArray<ReadonlyArray<VersionImageEntry>>,
+  refs: (path: string, source: string) => string[],
+): VersionImageEntry[] {
+  const out = new Map<string, VersionImageEntry>()
+  for (const file of files) {
+    for (const path of refs(file.path, file.source)) {
+      if (out.has(path)) {
+        continue
+      }
+      const found = sources.map((source) => source.find((image) => image.path === path)).find(Boolean)
+      out.set(path, found ?? { path, reason: 'not uploaded' })
+    }
+  }
+  return [...out.values()]
+}
+
+/** Their bytes together, as limits.max_idea_image_bytes counts them. */
+export function imageBytes(images: readonly VersionImageEntry[]): number {
+  return images.reduce((sum, image) => sum + (isSkipped(image) ? 0 : image.bytes), 0)
+}
+
+/**
+ * Where an image uploaded for a page goes (docs: Image uploads, Where it's stored): in `images/`
+ * beside the page, under its own name tidied for a repository (Flow Chart.PNG is flow-chart.png), or,
+ * pasted with no name, the page's and a number (offline-1.png). A path that's taken (by `taken`,
+ * every path in the idea with its content hash, null for a page) is used again for the same picture,
+ * and the next free number is taken for a different one (flow-chart-2.png).
+ */
+export function imagePathFor(args: {
+  page: string
+  name: string | null
+  type: ImageType
+  hash: string
+  taken: ReadonlyMap<string, string | null>
+}): { path: string; reused: boolean } {
+  const slash = args.page.lastIndexOf('/')
+  const folder = `${slash < 0 ? '' : `${args.page.slice(0, slash + 1)}`}images/`
+  // its own name, if it has one: the stem and the ending tidied each on its own
+  const base = args.name ? args.name.slice(args.name.replace(/\\/g, '/').lastIndexOf('/') + 1) : ''
+  const dot = base.lastIndexOf('.')
+  const own = base ? tidy(dot > 0 ? base.slice(0, dot) : base) : ''
+  const given = dot > 0 ? tidy(base.slice(dot + 1)) : null
+  const ending =
+    given && (IMAGE_TYPES[args.type] as readonly string[]).includes(given) ? given : IMAGE_TYPES[args.type][0]
+  const stem = own || tidy(args.page.slice(slash + 1).replace(/\.md$/i, '')) || 'image'
+  const taken = new Map([...args.taken].map(([path, hash]) => [path.toLowerCase(), hash]))
+  // a pasted image is always numbered: offline-1.png, offline-2.png
+  for (let n = 1; ; n++) {
+    const path = `${folder}${stem}${own && n === 1 ? '' : `-${n}`}.${ending}`
+    const there = taken.get(path.toLowerCase())
+    if (there === undefined) {
+      return { path, reused: false }
+    }
+    if (there === args.hash) {
+      return { path, reused: true }
+    }
+  }
+}
+
+/** A file name as a repository keeps it: lowercase, spaces and odd characters to dashes. */
+function tidy(name: string): string {
+  return name
+    .normalize('NFKD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]+/g, '-')
+    .replace(/-{2,}/g, '-')
+    .replace(/^[-.]+|[-.]+$/g, '')
+}
