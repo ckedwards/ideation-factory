@@ -12,6 +12,10 @@
 // links to a moved file. --overwrite-draft makes a version over the draft
 // instead, as a force push: everyone in the draft loses those changes, and is
 // told.
+//
+// The images the Markdown refers to go too (images.ts): with a version, those
+// the server lacks uploaded and every one named; into the draft, each new or
+// changed one staged at its own path. One that can't go is named with why.
 import { ApiError } from '@ideaf/api'
 import { blocksOfSource, contentHash, type DraftChange, draftChanges, type Idea } from '@ideaf/core'
 import { CliError, type Context } from '../context.ts'
@@ -19,6 +23,7 @@ import { EXIT } from '../context.ts'
 import { gitHint, type IdeaState, readText, scanMarkdown, scopeFrom, writeState } from '../workspace.ts'
 import { confirmingDraft } from './draft.ts'
 import { describeOutcomes } from './output.ts'
+import { imagesChanged, imagesForVersion, imagesIntoDraft, localImages, trackedImages } from '../images.ts'
 import { pullInto } from './pull.ts'
 
 export function sync(
@@ -73,8 +78,14 @@ async function run(
     }
   }
   const deleted = gone.filter(([p]) => !renamedFrom.has(p)).map(([, f]) => f.file)
+  // the images the Markdown here refers to
+  const images = await localImages(
+    ctx,
+    [...local].map(([p, f]) => ({ path: p, content: f.content })),
+  )
+  const newImages = imagesChanged(images, state.images)
 
-  if (files.length === 0 && deleted.length === 0) {
+  if (files.length === 0 && deleted.length === 0 && !newImages) {
     ctx.say('Nothing to sync.')
     ctx.result({ idea: id, version: state.version, uploaded: [], deleted: [] })
     return EXIT.ok
@@ -84,10 +95,11 @@ async function run(
   if (!flags.overwriteDraft) {
     const draft = await ctx.api.getDraft({ idea: id }).catch(() => null)
     if (draft && draft.changes.length > 0) {
-      return intoDraft(ctx, id, state, files, deleted)
+      return intoDraft(ctx, id, state, files, deleted, images)
     }
   }
 
+  const named = await imagesForVersion(ctx, id, images)
   const hint = gitHint(ctx.ws)
   const result = await confirmingDraft(ctx, flags.overwriteDraft === true, (overwriteDraft) =>
     ctx.api.sync({
@@ -98,6 +110,7 @@ async function run(
       // the server remembers where it was last synced from, for other machines
       ...(hint ? { gitHint: hint } : {}),
       ...(overwriteDraft ? { overwriteDraft } : {}),
+      ...(named.length > 0 ? { images: named } : {}),
     }),
   )
   if (!result) {
@@ -105,7 +118,13 @@ async function run(
   }
   const pulled = await ctx.api.pull({ idea: id, version: result.version })
   const hashes = new Map([...local].map(([p, f]) => [p, f.hash]))
-  const next = { ...state, version: result.version, branch: hint?.branch ?? state.branch, files: { ...state.files } }
+  const next = {
+    ...state,
+    version: result.version,
+    branch: hint?.branch ?? state.branch,
+    files: { ...state.files },
+    images: trackedImages(images, named),
+  }
   for (const p of Object.keys(next.files)) {
     if (inScope(p) && !local.has(p)) {
       delete next.files[p]
@@ -118,13 +137,20 @@ async function run(
   }
   await writeState(ctx.ws, next)
 
+  const sentImages = Object.keys(next.images).filter((p) => state.images?.[p] !== next.images[p]).length
   ctx.say(
-    `Synced ${files.length} file${files.length === 1 ? '' : 's'}${deleted.length ? ` and deleted ${deleted.length}` : ''} as v${result.version}.`,
+    `Synced ${files.length} file${files.length === 1 ? '' : 's'}${deleted.length ? ` and deleted ${deleted.length}` : ''}${sentImages ? `${deleted.length ? ',' : ' and'} ${sentImages} image${sentImages === 1 ? '' : 's'}` : ''} as v${result.version}.`,
   )
   for (const line of describeOutcomes(result.comments)) {
     ctx.say(line)
   }
-  ctx.result({ idea: id, ...result, uploaded: files.map((f) => f.path), deleted })
+  ctx.result({
+    idea: id,
+    ...result,
+    uploaded: files.map((f) => f.path),
+    deleted,
+    images: named.map((n) => ('hash' in n ? { path: n.path, hash: n.hash } : n)),
+  })
   return EXIT.ok
 }
 
@@ -139,6 +165,7 @@ async function intoDraft(
   state: IdeaState,
   files: Array<{ file?: string; path: string; content: string }>,
   deleted: string[],
+  images: Awaited<ReturnType<typeof localImages>>,
 ): Promise<number> {
   // edited where they were; the rest are files made, or moved (the same text at a new path)
   const edited = files.filter((f) => f.file && state.files[f.path]?.file === f.file)
@@ -185,6 +212,15 @@ async function intoDraft(
     )
   }
   const changes = [...fileChanges, ...made.changes, ...deletes]
+  // new and changed images first, so the text that shows them finds them there
+  const staged = await imagesIntoDraft(ctx, id, images, state.images)
+  if (changes.length === 0 && staged.length > 0) {
+    const n = staged.length
+    ctx.say(`Sent ${n} image${n === 1 ? '' : 's'} to the draft.`)
+    const back = await pullInto(ctx, id)
+    ctx.result({ idea: id, draft: true, changes: [], images: staged, pulled: back.changes })
+    return back.exit
+  }
   if (changes.length === 0) {
     ctx.say('Nothing to sync.')
     ctx.result({ idea: id, draft: true, changes: [] })
