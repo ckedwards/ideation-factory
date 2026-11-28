@@ -27,6 +27,7 @@ import type { LiveDoc, LiveStatus } from '@ideaf/ui/editor/live'
 import { useBlocker } from '@tanstack/react-router'
 import { api } from '../../../../../api.ts'
 import type { DraftLive } from './draft-live.ts'
+import { type IdeaImages, imageResolver } from './images.ts'
 import type { Draft, EditingView } from './editing.tsx'
 import { needsALook, type Sent, sendEach } from './long-gap.ts'
 import { LongGapReview } from './LongGapReview.tsx'
@@ -70,10 +71,14 @@ export interface DraftEditorProps {
   lead?: ReactNode
   /** Nothing over the text: what it's in names the file (a sheet of the focus view). */
   bare?: boolean
+  /** The draft's images (uploaded into it, then the latest version's): drawn as the page draws them. */
+  images?: IdeaImages | undefined
 }
 
 export function DraftEditor(props: DraftEditorProps) {
   const file = props.draft.files.find((f) => f.file === props.file) ?? props.draft.files[0]!
+  // what each image's address shows: made again only when the list or the file's folder changes
+  const image = useMemo(() => imageResolver(file.path, props.images), [file.path, props.images])
   const [doc, setDoc] = useState<LiveDoc | null>(null)
   const [openProblem, setOpenProblem] = useState<string | null>(null)
   useEffect(() => {
@@ -491,6 +496,8 @@ export function DraftEditor(props: DraftEditorProps) {
         {...(props.view ? { onComment: props.view.onSelect } : {})}
         {...(props.bare ? {} : { lead: <div className="draft-editor-file">{props.lead ?? file.path}</div> })}
         status={statusText}
+        image={image}
+        externalImages={props.images?.externalImages ?? 'click'}
         onSwitch={onSwitch}
         onSide={setMarkdownSide}
         onChange={(next) => {
