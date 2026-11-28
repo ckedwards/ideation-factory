@@ -4,6 +4,7 @@
 import { ideaPath } from '@ideaf/api'
 import { contentHash } from '@ideaf/core'
 import { CliError, type Context, EXIT } from '../context.ts'
+import { imagesForVersion, localImages, trackedImages } from '../images.ts'
 import { gitHint, readText, scanMarkdown, scopeFrom, setActiveIdea, writeState } from '../workspace.ts'
 
 export async function start(
@@ -34,26 +35,39 @@ export async function start(
     files,
     ...(hint ? { gitHint: hint } : {}),
   })
-  const pulled = await ctx.api.pull({ idea: created.idea, version: created.version })
+  // the images the Markdown refers to go up next: an idea can't take them before it exists, so they
+  // make its second version, with nothing else changed
+  const images = await localImages(ctx, files)
+  let version = created.version
+  let tracked: Record<string, string> = {}
+  if (images.some((i) => 'hash' in i)) {
+    const named = await imagesForVersion(ctx, created.idea, images)
+    if (named.some((n) => 'hash' in n)) {
+      version = (await ctx.api.sync({ idea: created.idea, files: [], images: named })).version
+      tracked = trackedImages(images, named)
+    }
+  }
+  const pulled = await ctx.api.pull({ idea: created.idea, version })
 
   const local = new Map(await Promise.all(files.map(async (f) => [f.path, await contentHash(f.content)] as const)))
   await writeState(ctx.ws, {
     idea: created.idea,
     server: ctx.server,
-    version: created.version,
+    version,
     branch: ctx.ws.git?.branch ?? null,
     files: Object.fromEntries(
       pulled.files
         .filter((f) => local.get(f.path) === f.hash)
-        .map((f) => [f.path, { file: f.file, base: f.hash, version: created.version }]),
+        .map((f) => [f.path, { file: f.file, base: f.hash, version }]),
     ),
+    images: tracked,
   })
   await setActiveIdea(ctx.ws, created.idea)
 
   // where people read and discuss it: mobile/idea/9 on the server
   const url = `${ctx.server}${ideaPath(created.place, created.number)}`
   ctx.say(
-    `Started "${title}" as ${created.place}/idea/${created.number}, v${created.version} with ${paths.length} file${paths.length === 1 ? '' : 's'}:`,
+    `Started "${title}" as ${created.place}/idea/${created.number}, v${version} with ${paths.length} file${paths.length === 1 ? '' : 's'}${Object.keys(tracked).length ? ` and ${Object.keys(tracked).length} image${Object.keys(tracked).length === 1 ? '' : 's'}` : ''}:`,
   )
   for (const f of pulled.files) {
     ctx.say(`  ${f.file}  ${f.path}`)
@@ -64,8 +78,9 @@ export async function start(
     place: created.place,
     number: created.number,
     url,
-    version: created.version,
+    version,
     files: pulled.files.map((f) => ({ file: f.file, path: f.path })),
+    images: Object.keys(tracked),
   })
   return EXIT.ok
 }

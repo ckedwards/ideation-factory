@@ -44,6 +44,8 @@ export interface IdeaState {
   branch: string | null
   /** By path, relative to the root, with "/" separators. */
   files: Record<string, FileState>
+  /** The images last synced or pulled here, by path: each one's content hash. */
+  images?: Record<string, string>
 }
 
 function git(cwd: string, args: string[]): string | null {
@@ -195,6 +197,23 @@ export async function writeText(ws: Workspace, path: string, content: string): P
   await mkdir(dirname(full), { recursive: true })
   const temporary = `${full}.ideaf-${crypto.randomUUID()}`
   await writeFile(temporary, content)
+  await rename(temporary, full)
+}
+
+/** A file's bytes (an image's), or null if it isn't there. */
+export async function readBytes(ws: Workspace, path: string): Promise<Uint8Array<ArrayBuffer> | null> {
+  try {
+    return new Uint8Array(await readFile(join(ws.root, path)))
+  } catch {
+    return null
+  }
+}
+
+export async function writeBytes(ws: Workspace, path: string, bytes: Uint8Array): Promise<void> {
+  const full = join(ws.root, path)
+  await mkdir(dirname(full), { recursive: true })
+  const temporary = `${full}.ideaf-${crypto.randomUUID()}`
+  await writeFile(temporary, bytes)
   await rename(temporary, full)
 }
 

@@ -22,6 +22,8 @@ export interface Context {
   json: boolean
   server: string
   api: ApiClient
+  /** Sends bytes to an address under the server (an image's upload), signed in as the API is. */
+  send(path: string, init: { method: string; body?: Uint8Array<ArrayBuffer> }): Promise<Response>
   /** The idea to act on: --idea, or the one this working tree is on. */
   idea(flag: string | undefined): Promise<{ id: string; state: IdeaState }>
   /** Like idea(), but holding the idea's lock for the whole of `fn`, with its state read inside the lock. */
@@ -84,6 +86,14 @@ export function createContext(io: Io, json: boolean): Context {
     json,
     server,
     api,
+    send: async (path, init) =>
+      send(
+        new Request(`${server}${path}`, {
+          method: init.method,
+          headers: { authorization: `Bearer ${token ?? (await accessToken(send, server, await io.credentials()))}` },
+          ...(init.body ? { body: new Blob([init.body]) } : {}),
+        }),
+      ),
     async idea(flag) {
       const id = await ideaId(flag)
       return { id, state: await stateOf(id) }

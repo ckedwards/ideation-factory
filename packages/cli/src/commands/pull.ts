@@ -4,8 +4,11 @@
 // haven't changed is replaced; one you have is merged (3-way, from what you last
 // pulled or synced), with conflicts left in the file like git. Works on a new
 // machine too: with no local state, it writes the files and starts tracking them.
+// The images the files refer to are written beside them, the version's or the
+// draft's (images.ts); one edited here since it was pulled is kept.
 import { contentHash } from '@ideaf/core'
 import { CliError, type Context, EXIT } from '../context.ts'
+import { pullImages } from '../images.ts'
 import { mergeFile } from '../merge.ts'
 import {
   activeIdea,
@@ -164,7 +167,17 @@ export async function pullInto(
     changes.push({ path: gone.path, change: 'deleted' })
   }
 
-  await writeState(ctx.ws, { ...state, version: latest.version, files })
+  // the images those files refer to, as the server has them
+  const listed = await ctx.api.listImages(drafting ? { idea: id, draft: true } : { idea: id, version: latest.version })
+  const pictures = await pullImages(
+    ctx,
+    listed.images.map((i) => ('hash' in i ? { path: i.path, hash: i.hash, address: i.address } : { path: i.path })),
+    remotes.map((r) => ({ path: r.path, content: r.content })),
+    state.images,
+  )
+  changes.push(...pictures.changes)
+
+  await writeState(ctx.ws, { ...state, version: latest.version, files, images: pictures.images })
   await markSeen(ctx, id, latest.version)
   if (!(await activeIdea(ctx.ws))) {
     await setActiveIdea(ctx.ws, id)
