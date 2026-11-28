@@ -2,9 +2,11 @@
 // (uploaded into it, then the latest version's), each with an address signed for up to an hour, and what
 // an image's address in a file's Markdown shows: the picture, why it wasn't uploaded, or another site's.
 import { queryOptions } from '@tanstack/react-query'
+import { ApiError, readUploadResponse, uploadImagePath } from '@ideaf/api'
 import { imageTarget } from '@ideaf/core'
 import type { ImageMedia } from '@ideaf/ui'
 import { api } from '../../../../../api.ts'
+import { accessToken } from '../../../../../session.ts'
 
 /** What list_images gives: a version's images, or the draft's. */
 export type IdeaImages = Awaited<ReturnType<typeof api.listImages>>
@@ -56,4 +58,42 @@ export function imageResolver(filePath: string, images: IdeaImages | undefined):
       height: found.height,
     }
   }
+}
+
+/**
+ * Uploads an image for a page of the draft, as the editor asks (docs: Image uploads, While it uploads):
+ * its bytes as they are, with progress, as the person signed in. A refusal about the file (its size,
+ * its type) is the file's, said as the server says it; anything else is the connection's.
+ */
+export function uploadImage(
+  idea: string,
+  page: string,
+  file: File,
+  how: { name: string | null; progress: (fraction: number) => void; signal: AbortSignal },
+): Promise<{ link: string }> {
+  return accessToken().then(
+    (token) =>
+      new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest()
+        xhr.open('POST', uploadImagePath({ idea, page, name: how.name ?? undefined }))
+        xhr.setRequestHeader('authorization', `Bearer ${token}`)
+        xhr.setRequestHeader('idempotency-key', crypto.randomUUID())
+        xhr.upload.onprogress = (event) => event.lengthComputable && how.progress(event.loaded / event.total)
+        xhr.onerror = () => reject(new Error('the connection dropped'))
+        xhr.onabort = () => reject(new Error('abandoned'))
+        xhr.onload = () => {
+          void readUploadResponse(new Response(xhr.responseText, { status: xhr.status })).then(
+            (image) => resolve({ link: image.link }),
+            (error: unknown) =>
+              reject(
+                error instanceof ApiError && (error.code === 'too_large' || error.code === 'invalid')
+                  ? Object.assign(new Error(error.message), { name: 'UploadRefused' })
+                  : error,
+              ),
+          )
+        }
+        how.signal.addEventListener('abort', () => xhr.abort())
+        xhr.send(file)
+      }),
+  )
 }
