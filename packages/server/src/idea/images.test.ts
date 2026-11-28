@@ -63,7 +63,7 @@ const image = (path: string, hash: string, bytes = 100) => ({
   path,
   hash,
   bytes,
-  type: 'image/png',
+  type: 'image/png' as const,
   width: 3,
   height: 2,
 })
