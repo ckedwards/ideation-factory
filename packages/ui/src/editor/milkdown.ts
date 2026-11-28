@@ -41,6 +41,7 @@ import {
   wrapInBlockquoteCommand,
   wrapInHeadingCommand,
   headingKeymap,
+  imageSchema,
 } from '@milkdown/kit/preset/commonmark'
 import {
   addColAfterCommand,
@@ -72,6 +73,7 @@ import { Decoration, DecorationSet, type EditorView } from '@milkdown/kit/prose/
 import { $prose, $view } from '@milkdown/kit/utils'
 import { sanitizeHtml, SLOT } from '../document/html.ts'
 import { drawnHtmlRun, drawnSchemas, htmlMark } from './drawing.ts'
+import { type ImageOptions, imageView, type ImageViews } from './images.ts'
 import { clipboardIdentity, type MovedWords } from './identity.ts'
 import type { LiveDoc } from './live.ts'
 import { type Block, type Codec, createCodec, type IdentifiedBlock, type Flavor, writeOptions } from './model.ts'
@@ -107,7 +109,7 @@ export type TableOp =
   | 'delete-column'
   | 'delete-table'
 
-export interface RichOptions {
+export interface RichOptions extends ImageOptions {
   /** Where the editor draws itself. */
   root: HTMLElement
   /** The Markdown it opens with. Its style is the style changed blocks are written in. */
@@ -204,6 +206,8 @@ export interface RichEditor {
   rewritten: () => Array<{ source: string; written: string }>
   /** The text box itself, for focus and labelling. */
   dom: () => HTMLElement
+  /** Draws its images again: what their addresses show has changed (the idea's images read again). */
+  redrawImages: () => void
   destroy: () => void
 }
 
@@ -445,6 +449,9 @@ export async function createRichEditor(options: RichOptions): Promise<RichEditor
   const unheard = new Set<string>()
   // opening Markdown isn't a change: what's on screen is what was given
   let loading = false
+  // images drawn as the page draws them, each told when what its address shows changes
+  const imageViews: ImageViews = new Set()
+  const images = $view(imageSchema.node, () => imageView(() => latest.options, imageViews))
 
   // the keys, as the design has them (Milkdown's own differ): these run before Milkdown's
   const keys = $prose((ctx) => {
@@ -884,6 +891,7 @@ export async function createRichEditor(options: RichOptions): Promise<RichEditor
     .use(commentClicks)
     .use(drawnSchemas)
     .use(htmlRunView)
+    .use(images)
     .use(history)
     // a page keeps its blocks' identities through the clipboard, ahead of Milkdown's paste
     .use(
@@ -1273,6 +1281,11 @@ export async function createRichEditor(options: RichOptions): Promise<RichEditor
     rewritten: () =>
       codec.opened.nodes.map((node) => ({ source: codec.opened.origin.get(node)!.source, written: serialize(node) })),
     dom: () => view().dom,
+    redrawImages: () => {
+      for (const image of imageViews) {
+        image.redraw()
+      }
+    },
     fileOf: (doc) => ({ source: codec.write(doc), ids: codec.identities(doc).map((b) => b.id) }),
     setEditable: (editable) => view().setProps({ editable: () => editable }),
     destroy: () => {

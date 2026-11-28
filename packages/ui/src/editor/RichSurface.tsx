@@ -27,6 +27,10 @@ export interface RichSurfaceProps {
   onReady: (editor: RichEditor | null) => void
   /** A page's, in a live draft: the file as the idea's actor has it. */
   live?: RichOptions['live']
+  /** A page's: what each image's address shows, the site's rule for other sites', and Replace (images.ts). */
+  image?: RichOptions['image']
+  externalImages?: RichOptions['externalImages']
+  onReplaceImage?: RichOptions['onReplaceImage']
 }
 
 export default function RichSurface(props: RichSurfaceProps) {
@@ -62,6 +66,15 @@ export default function RichSurface(props: RichSurfaceProps) {
       get onComment() {
         return latest.current.onComment
       },
+      get image() {
+        return latest.current.image
+      },
+      get externalImages() {
+        return latest.current.externalImages
+      },
+      get onReplaceImage() {
+        return latest.current.onReplaceImage
+      },
     }
     void createRichEditor(options).then((made_) => {
       if (gone) {
@@ -90,6 +103,11 @@ export default function RichSurface(props: RichSurfaceProps) {
     lastIds.current = props.ids
     editor.current?.load(props.value, ids)
   }, [props.value, props.ids])
+
+  // the idea's images read again (or first arriving): drawn with what their addresses show now
+  useEffect(() => {
+    editor.current?.redrawImages()
+  }, [props.image, props.externalImages])
 
   return <div ref={root} className="md-editor-rich" hidden={props.hidden} />
 }
