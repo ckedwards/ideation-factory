@@ -37,6 +37,7 @@ import {
   type StepResult,
   IMAGE_TYPES,
   imagePathFor,
+  imagePathProblem,
   imagePaths,
   imagesOf,
   type ImageType,
@@ -76,6 +77,19 @@ export type { Caller }
 const FileInput = z.strictObject({ path: z.string().min(1).max(512), content: z.string() })
 const OpenStatus = z.enum(['draft', 'requesting-review', 'changes-in-progress'])
 const Note = z.string().trim().max(5000)
+
+/** An image as a version holds it: stored, with its type and pixel size, or not uploaded and why. */
+const ImageEntry = z.union([
+  z.strictObject({
+    path: z.string().min(1).max(512),
+    hash: z.string().regex(/^[0-9a-f]{64}$/),
+    bytes: z.number().int().positive(),
+    type: z.enum(Object.keys(IMAGE_TYPES) as [ImageType, ...ImageType[]]),
+    width: z.number().int().nonnegative().nullable(),
+    height: z.number().int().nonnegative().nullable(),
+  }),
+  z.strictObject({ path: z.string().min(1).max(512), reason: z.string().min(1).max(500) }),
+])
 
 export const IdeaWrite = z.discriminatedUnion('type', [
   z.strictObject({
@@ -160,10 +174,12 @@ export const IdeaWrite = z.discriminatedUnion('type', [
    */
   z.strictObject({
     type: z.literal('stageImage'),
-    /** The page it's for, by file ID: it goes in images/ beside it. */
-    page: z.string().min(1).max(64),
+    /** The page it's for, by file ID: it goes in images/ beside it. Not needed with `path`. */
+    page: z.string().min(1).max(64).optional(),
     /** The file's own name, or null for a pasted image, which takes the page's. */
     name: z.string().min(1).max(255).nullable(),
+    /** Its path, as the repository has it (a sync into the draft): used as it is, in place of choosing one. */
+    path: z.string().min(1).max(512).optional(),
     hash: z.string().regex(/^[0-9a-f]{64}$/),
     bytes: z.number().int().positive(),
     mime: z.enum(Object.keys(IMAGE_TYPES) as [ImageType, ...ImageType[]]),
@@ -207,6 +223,8 @@ export const IdeaWrite = z.discriminatedUnion('type', [
     /** Where in git it was synced from: replaces the idea's git hint. */
     gitHint: schemas.GitHint.optional(),
     overwriteDraft: z.boolean().optional(),
+    /** The images its Markdown refers to: stored already (checked by the node from the stored bytes), or why not. */
+    images: z.array(ImageEntry).max(1000).optional(),
   }),
 ])
 export type IdeaWrite = z.infer<typeof IdeaWrite>
@@ -2758,9 +2776,9 @@ export class IdeaService {
   async #stageImage(request: WriteRequest, write: Extract<IdeaWrite, { type: 'stageImage' }>) {
     await this.#requireMeta()
     const { latest, derived } = await this.#draftNow(request.caller)
-    const page = derived.built.files.find((f) => f.id === write.page)
-    if (!page) {
-      refuse('not_found', `the draft has no file ${write.page}`)
+    const page = write.page ? derived.built.files.find((f) => f.id === write.page) : undefined
+    if (!page && !write.path) {
+      refuse('not_found', write.page ? `the draft has no file ${write.page}` : 'say which page the image is for')
     }
     const staged = await this.#stagedImages()
     const previous = (await this.#versionImages(latest.version)).filter((i): i is VersionImage => !isSkipped(i))
@@ -2772,13 +2790,20 @@ export class IdeaService {
     for (const image of [...previous, ...staged]) {
       taken.set(image.path, image.hash)
     }
-    const { path, reused } = imagePathFor({
-      page: page!.path,
-      name: write.name,
-      type: write.mime,
-      hash: write.hash,
-      taken,
-    })
+    // a sync into the draft names its own path (the repository's); otherwise one's chosen beside the page
+    const chosen = write.path
+      ? { path: write.path, reused: taken.get(write.path) === write.hash }
+      : imagePathFor({ page: page!.path, name: write.name, type: write.mime, hash: write.hash, taken })
+    if (write.path) {
+      const problem = imagePathProblem(write.path)
+      if (problem) {
+        refuse('invalid', `${write.path}: ${problem}`)
+      }
+      if (taken.get(write.path) === null) {
+        refuse('exists', `${write.path} is a page of the idea`)
+      }
+    }
+    const { path, reused } = chosen
     const sizes = new Map([...previous, ...staged].map((i) => [i.path, i.bytes]))
     sizes.set(path, write.bytes)
     const total = [...sizes.values()].reduce((a, b) => a + b, 0)
@@ -2792,6 +2817,8 @@ export class IdeaService {
     const events: IdeaEvent[] = [{ name: 'draft', payload: { by: request.caller } }]
     await this.#transaction(async (tx) => {
       if (!reused) {
+        // a path given again with other bytes: the new picture in its place
+        await tx.deleteFrom('draft_images').where('path', '=', path).execute()
         await tx
           .insertInto('draft_images')
           .values({
@@ -2905,8 +2932,16 @@ export class IdeaService {
   async #upload(request: WriteRequest, write: Extract<IdeaWrite, { type: 'upload' }>) {
     const meta = await this.#requireMeta()
     const latest = await this.#loadLatest()
-    if (write.files.length === 0 && !write.deleted?.length) {
+    if (write.files.length === 0 && !write.deleted?.length && !write.images?.length) {
       refuse('invalid', 'nothing to upload')
+    }
+    const images = write.images ?? []
+    const imageTotal = images.reduce((sum, i) => sum + ('bytes' in i ? i.bytes : 0), 0)
+    if (imageTotal > this.#limits.maxIdeaImageBytes) {
+      refuse('too_large', `This idea’s images would pass ${megabytes(this.#limits.maxIdeaImageBytes)}.`, {
+        bytes: imageTotal,
+        limit: this.#limits.maxIdeaImageBytes,
+      })
     }
     // every existing file must say it was edited from the latest version of it
     if (!write.force) {
@@ -2952,6 +2987,7 @@ export class IdeaService {
     return this.#newVersion(request, meta, latest, 'upload', ok.idea, ok.comments, [], [], {
       ...(write.gitHint ? { gitHint: write.gitHint } : {}),
       overwriteDraft: write.overwriteDraft === true,
+      ...(write.images ? { images: write.images } : {}),
     })
   }
 
@@ -3681,6 +3717,16 @@ export class IdeaService {
   /** A version's images (and those its Markdown refers to that weren't uploaded), or the draft's staged ones. */
   async images(version: number | 'draft'): Promise<VersionImageEntry[]> {
     return version === 'draft' ? this.#stagedImages() : this.#versionImages(version)
+  }
+
+  /** Which of these image contents the idea refers to already (a version's, or staged in the draft). */
+  async knownImages(hashes: string[]): Promise<string[]> {
+    if (hashes.length === 0) {
+      return []
+    }
+    const versions = await this.#db.selectFrom('version_images').select('hash').where('hash', 'in', hashes).execute()
+    const staged = await this.#db.selectFrom('draft_images').select('hash').where('hash', 'in', hashes).execute()
+    return [...new Set([...versions, ...staged].flatMap((r) => (r.hash ? [r.hash] : [])))]
   }
 
   /**
