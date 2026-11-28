@@ -61,6 +61,20 @@ export interface IdeaDB {
     authors: string
   }
   version_files: { version: number; file: string; path: string; hash: string; bytes: number; unit_ids: string }
+  /**
+   * A version's images (docs: Image uploads): those its Markdown refers to, each stored by content hash
+   * with its type and pixel size, or, when it wasn't uploaded, why (`skipped`, with no hash)
+   */
+  version_images: {
+    version: number
+    path: string
+    hash: string | null
+    bytes: number | null
+    type: string | null
+    width: number | null
+    height: number | null
+    skipped: string | null
+  }
   /** A version's commands, each with who made it (`authors`, Callers in JSON): who typed in its blocks, for a committed draft */
   steps: { version: number; step: number; command: string; addresses: string; authors: string }
   comments: {
@@ -195,6 +209,7 @@ export const IDEA_COLUMNS = {
   ],
   versions: ['number', 'parent', 'created_at', 'created_by', 'how', 'next_id', 'authors'],
   version_files: ['version', 'file', 'path', 'hash', 'bytes', 'unit_ids'],
+  version_images: ['version', 'path', 'hash', 'bytes', 'type', 'width', 'height', 'skipped'],
   steps: ['version', 'step', 'command', 'addresses', 'authors'],
   comments: [
     'id',
@@ -285,6 +300,19 @@ const MIGRATIONS: Migration[] = [
       bytes INTEGER NOT NULL,
       unit_ids TEXT NOT NULL,
       PRIMARY KEY (version, file)
+    )`,
+    `CREATE TABLE version_images (
+      version INTEGER NOT NULL REFERENCES versions (number),
+      path TEXT NOT NULL,
+      hash TEXT,
+      bytes INTEGER,
+      type TEXT CHECK (type IN ('image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/svg+xml')),
+      width INTEGER,
+      height INTEGER,
+      skipped TEXT,
+      PRIMARY KEY (version, path),
+      CHECK ((hash IS NOT NULL AND bytes IS NOT NULL AND type IS NOT NULL AND skipped IS NULL)
+        OR (hash IS NULL AND bytes IS NULL AND type IS NULL AND skipped IS NOT NULL))
     )`,
     `CREATE TABLE steps (
       version INTEGER NOT NULL REFERENCES versions (number),
