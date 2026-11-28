@@ -74,9 +74,15 @@ export function imageRoutes(deps: ImageRouteDeps) {
     }
     const url = new URL(request.url)
     const page = url.searchParams.get('page')
-    const name = url.searchParams.get('name') || null
-    if (!page || (name && name.length > 255)) {
-      return failed('invalid', 'say which page the image is for (page, a file ID), and its name in 255 characters')
+    // a sync's: staged at its own path (path), or only stored, to name in the sync (store)
+    const at = url.searchParams.get('path')
+    const storeOnly = url.searchParams.get('store') === '1'
+    const name = url.searchParams.get('name') || (at ? at.slice(at.lastIndexOf('/') + 1) : null)
+    if ((!page && !at) || (storeOnly && !at) || (name && name.length > 255)) {
+      return failed(
+        'invalid',
+        'say which page the image is for (page, a file ID) or its path, and its name in 255 characters',
+      )
     }
     const called = name ?? 'The image'
     const limit = deps.limits().maxImageBytes
@@ -109,12 +115,28 @@ export function imageRoutes(deps: ImageRouteDeps) {
       )
     }
     const hash = await deps.files().put(bytes)
+    if (storeOnly) {
+      // stored, for a sync to name: not the idea's until it does
+      const stored: UploadedImage = {
+        path: at!,
+        link: '',
+        hash,
+        bytes: bytes.length,
+        type: info.type,
+        width: info.width,
+        height: info.height,
+        address: '',
+        reused: false,
+      }
+      return Response.json(stored)
+    }
     const key = `${who.caller.user}:${request.headers.get('idempotency-key') ?? crypto.randomUUID()}`
     let result: WriteResult
     try {
       result = await deps.stage(idea, key, who.caller, {
         type: 'stageImage',
-        page,
+        ...(page ? { page } : {}),
+        ...(at ? { path: at } : {}),
         name,
         hash,
         bytes: bytes.length,

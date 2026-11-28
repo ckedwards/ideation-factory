@@ -15,6 +15,7 @@ import {
   type Operations,
   type TokenScope,
 } from '@ideaf/api'
+import { checkImage, type VersionImageEntry } from '@ideaf/core'
 import type { Client } from 'rivetkit/client'
 import { directoryOf, ideaOf as ideaActor } from './actors/pools.ts'
 import { nodeDeps } from './deps.ts'
@@ -503,12 +504,25 @@ export function createHandlers(actors: Client<Registry>): Handlers<Operations> {
         }),
       ),
 
+    missingImages: (input, { caller, token }) =>
+      withAccess(input.idea, { caller, token }, 'edit', () =>
+        read(async () => {
+          const known = new Set(await ideaOf(input.idea).knownImages([...new Set(input.hashes)]))
+          return { missing: input.hashes.filter((h) => !known.has(h)) }
+        }),
+      ),
+
     pull: (input, { caller, token }) =>
       withAccess(input.idea, { caller, token }, 'view', () => read(() => ideaOf(input.idea).pull(input.version))),
 
     sync: (input, context) =>
-      withAccess(input.idea, context, 'edit', () =>
-        write(
+      withAccess(input.idea, context, 'edit', async () => {
+        // each image named by hash: what it is from its stored bytes, never from what the caller says
+        const images = input.images ? await storedImages(input.images) : null
+        if (images && !images.ok) {
+          return images
+        }
+        return write(
           input.idea,
           context,
           {
@@ -518,10 +532,11 @@ export function createHandlers(actors: Client<Registry>): Handlers<Operations> {
             ...(input.force !== undefined ? { force: input.force } : {}),
             ...(input.overwriteDraft ? { overwriteDraft: true } : {}),
             ...(input.gitHint ? { gitHint: input.gitHint } : {}),
+            ...(images ? { images: images.value } : {}),
           },
           version,
-        ),
-      ),
+        )
+      }),
 
     previewEdit: (input, { caller, token }) =>
       withAccess(input.idea, { caller, token }, 'edit', async () => {
@@ -1092,6 +1107,42 @@ const notFound = (message: string): never => {
 }
 
 /** Runs an actor read, turning the idea's refusals (UserErrors with our codes) into error results. */
+/**
+ * A sync's images, each named by the hash of bytes uploaded already: checked from those bytes (there,
+ * an image we take, its type matching its name, under the size limit), with their type and pixel size.
+ */
+async function storedImages(
+  named: Array<{ path: string; hash: string } | { path: string; reason: string }>,
+): Promise<HandlerResult<VersionImageEntry[]>> {
+  const { files, limits } = nodeDeps()
+  const out: VersionImageEntry[] = []
+  for (const image of named) {
+    if ('reason' in image) {
+      out.push(image)
+      continue
+    }
+    const bytes = await files.get(image.hash)
+    if (!bytes) {
+      return {
+        ok: false,
+        error: {
+          code: 'invalid',
+          message: `${image.path} isn't uploaded: upload it first (missing_images says which)`,
+        },
+      }
+    }
+    if (bytes.length > limits.maxImageBytes) {
+      return { ok: false, error: { code: 'too_large', message: `${image.path} is over this site's image limit` } }
+    }
+    const checked = checkImage(image.path, bytes)
+    if (!checked.ok) {
+      return { ok: false, error: { code: 'invalid', message: `${image.path} ${checked.problem}` } }
+    }
+    out.push({ path: image.path, hash: image.hash, bytes: bytes.length, ...checked.info })
+  }
+  return { ok: true, value: out }
+}
+
 async function read<T>(fn: () => Promise<T>): Promise<HandlerResult<T>> {
   try {
     return { ok: true, value: await fn() }
