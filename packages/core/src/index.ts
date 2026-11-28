@@ -36,6 +36,7 @@ export {
   filesInFolder,
   folderRenames,
   imagePaths,
+  imageTarget,
   type LinkFix,
   linkFixes,
   type Rename,
