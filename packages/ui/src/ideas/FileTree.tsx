@@ -112,6 +112,9 @@ export function FileTree({
     }
     if (row.kind === 'file') {
       const { file } = row.node
+      if (file.fixed) {
+        return []
+      }
       if (file.state === 'deleted') {
         return [{ label: 'Restore', onSelect: () => actions.onRestore(file.id) }]
       }
@@ -126,6 +129,11 @@ export function FileTree({
       ]
     }
     const folder = row.node
+    // a folder of images only, until renaming and deleting images is built: nothing to do to it
+    const inside = files.filter((f) => f.path.startsWith(`${folder.path}/`))
+    if (inside.length > 0 && inside.every((f) => f.fixed)) {
+      return []
+    }
     if (folder.deleted) {
       return [{ label: 'Restore folder', onSelect: () => actions.onRestoreFolder(folder.path) }]
     }
