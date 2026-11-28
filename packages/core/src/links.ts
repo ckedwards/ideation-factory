@@ -194,6 +194,45 @@ export function filesInFolder(idea: Idea, folder: string): string[] {
   return idea.files.filter((f) => f.path.startsWith(prefix)).map((f) => f.id)
 }
 
+/**
+ * The images a file's Markdown shows, as paths from the idea's top: `![](images/a.png)` and an image
+ * by reference (`![flow][f]`, `[f]: images/a.png`), resolved against the file's folder, each once,
+ * in order. Addresses with a scheme (`https:`, `data:`), from the root, or above the idea's top
+ * aren't the idea's images, and are left out.
+ */
+export function imagePaths(path: string, source: string): string[] {
+  const tree = markdownTree(source)
+  const definitions = new Map<string, RootContent>()
+  const images: RootContent[] = []
+  const visit = (node: Root | RootContent) => {
+    if (node.type === 'definition') {
+      definitions.set(node.identifier.toLowerCase(), node)
+    } else if (node.type === 'image' || node.type === 'imageReference') {
+      images.push(node)
+    }
+    if ('children' in node) {
+      for (const child of node.children) {
+        visit(child)
+      }
+    }
+  }
+  visit(tree)
+  const folder = folderOf(path)
+  const found = new Set<string>()
+  for (const image of images) {
+    const node = image.type === 'imageReference' ? definitions.get(image.identifier.toLowerCase()) : image
+    const address = node ? addressOf(source, node) : null
+    if (!address || !isRelative(address.raw)) {
+      continue
+    }
+    const target = resolve(folder, decode(splitAddress(address.raw).path))
+    if (target && !target.startsWith('../') && target !== '..') {
+      found.add(target)
+    }
+  }
+  return [...found]
+}
+
 /** The relative addresses in a file's links, images and link definitions. */
 function relativeAddresses(source: string): Address[] {
   const found: Address[] = []

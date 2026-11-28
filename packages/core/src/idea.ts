@@ -89,6 +89,18 @@ export function freshIds(ids: Ids, parsed: ParsedFile): string[] {
 
 /** Why a path can't be used for an idea's file, or null if it can. */
 export function pathProblem(path: string): string | null {
+  const shape = pathShapeProblem(path)
+  if (shape) {
+    return shape
+  }
+  if (!/\.md$/i.test(path)) {
+    return 'only Markdown files (.md) can be part of an idea'
+  }
+  return null
+}
+
+/** Why a path can't be anything's in an idea (a Markdown file's or an image's), or null if it can. */
+export function pathShapeProblem(path: string): string | null {
   if (!path || path.length > 512) {
     return 'path must be 1 to 512 characters'
   }
@@ -97,9 +109,6 @@ export function pathProblem(path: string): string | null {
   }
   if (path.split('/').some((part) => part === '' || part === '.' || part === '..')) {
     return 'path has an empty, "." or ".." part'
-  }
-  if (!/\.md$/i.test(path)) {
-    return 'only Markdown files (.md) can be part of an idea'
   }
   return null
 }
