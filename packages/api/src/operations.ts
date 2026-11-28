@@ -65,6 +65,8 @@ const IdeaImages = z.object({
   images: z.array(ListedImage),
   /** The site's rule for images from other sites: shown after a click, always, or never. */
   externalImages: z.enum(['click', 'always', 'never']),
+  /** The site's limit on one image, in bytes: a bigger one is refused before it's sent. */
+  maxImageBytes: z.number().int(),
 })
 const Flag = z.union([z.boolean(), z.stringbool()])
 /** An idea's blocks at a version, with their open comments, as show_blocks gives them. */

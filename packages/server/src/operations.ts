@@ -491,11 +491,12 @@ export function createHandlers(actors: Client<Registry>): Handlers<Operations> {
       withAccess(input.idea, { caller, token }, input.draft ? 'edit' : 'view', () =>
         read(async () => {
           const { version, images } = await ideaOf(input.idea).imageList(input.draft ? 'draft' : input.version)
-          const { auth, externalImages = 'click' } = nodeDeps()
+          const { auth, externalImages = 'click', limits } = nodeDeps()
           const now = Date.now()
           return {
             version,
             externalImages,
+            maxImageBytes: limits.maxImageBytes,
             // each stored one with an address to show it from, signed now that access is checked
             images: images.map((image) =>
               'reason' in image ? image : { ...image, address: imageAddress(auth.secret, input.idea, image.hash, now) },
