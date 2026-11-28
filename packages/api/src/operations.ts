@@ -43,6 +43,30 @@ const MarkdownFile = z.strictObject({ path: z.string().min(1).max(512), content:
 
 /** An idea's files at a version, as pull gives them. */
 const PulledFiles = z.object({ version: z.number().int(), files: z.array(FileContent) })
+/** An image of a version or the draft: stored, with an address to show it from, or not uploaded and why. */
+const ListedImage = z.union([
+  z.object({
+    path: z.string(),
+    hash: z.string(),
+    bytes: z.number().int(),
+    type: z.enum(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/svg+xml']),
+    width: z.number().int().nullable(),
+    height: z.number().int().nullable(),
+    /** Signed, for up to an hour: read the list again for a new one. */
+    address: z.string(),
+    /** Staged in the draft, not in the latest version yet (a draft's list only). */
+    staged: z.boolean().optional(),
+  }),
+  z.object({ path: z.string(), reason: z.string() }),
+])
+const IdeaImages = z.object({
+  /** The version listed; for the draft, the version it's on. */
+  version: z.number().int(),
+  images: z.array(ListedImage),
+  /** The site's rule for images from other sites: shown after a click, always, or never. */
+  externalImages: z.enum(['click', 'always', 'never']),
+})
+const Flag = z.union([z.boolean(), z.stringbool()])
 /** An idea's blocks at a version, with their open comments, as show_blocks gives them. */
 const BlockOutline = z.object({
   version: z.number().int(),
@@ -157,6 +181,18 @@ export const operations = {
     kind: 'read',
     input: z.strictObject({ idea: IdeaId, version: VersionParam }),
     output: BlockOutline,
+  }),
+
+  listImages: defineOperation({
+    name: 'list_images',
+    summary: 'List the images',
+    description:
+      "A version's images (the latest by default), or with draft, the draft's: those uploaded into it and the latest version's. Each is the image's path in the idea and an address to show it from, signed for up to an hour, or, for one the Markdown refers to that wasn't uploaded, why. The draft's need edit access.",
+    method: 'GET',
+    path: '/ideas/{idea}/images',
+    kind: 'read',
+    input: z.strictObject({ idea: IdeaId, version: VersionParam, draft: Flag.optional() }),
+    output: IdeaImages,
   }),
 
   pull: defineOperation({
