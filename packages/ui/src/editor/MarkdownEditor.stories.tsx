@@ -873,3 +873,58 @@ export const LinkInAForm: Story = {
     await expect(args.onSubmit).not.toHaveBeenCalled()
   },
 }
+
+// an idea's images, as the web app resolves them: one uploaded (its pixel size known), one not
+const picture =
+  'data:image/svg+xml;utf8,' +
+  encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="480" height="200"><rect width="480" height="200" fill="#e6efe8"/><rect x="30" y="70" width="120" height="60" rx="10" fill="#2f7d4f"/><rect x="180" y="70" width="120" height="60" rx="10" fill="#a85a07"/><rect x="330" y="70" width="120" height="60" rx="10" fill="#336699"/></svg>',
+  )
+const ideaImage = (url: string) =>
+  url === 'images/sync-flow.png'
+    ? ({ status: 'uploaded', src: picture, name: 'sync-flow.png', bytes: 48_200, width: 480, height: 200 } as const)
+    : ({ status: 'not-uploaded', reason: 'not uploaded with this version' } as const)
+const withImages = `# Offline mode
+
+How a change gets to the server:
+
+![How a change gets to the server](images/sync-flow.png)
+
+And a chart: ![](images/chart.png)
+`
+
+// A page's images, drawn as the page draws them, not Milkdown's bare picture; opening it changes nothing
+export const Images: Story = {
+  args: { value: withImages, flavor: 'page', label: 'Page', image: ideaImage, width: '44rem' },
+  play: async ({ canvasElement, args }) => {
+    const box = await surface(canvasElement)
+    await waitFor(() => expect(box.querySelector('.md-image img')).not.toBeNull())
+    const img = box.querySelector<HTMLImageElement>('.md-image img')!
+    // its space held from its pixel size
+    await expect(img.getAttribute('width')).toBe('480')
+    await expect(within(box).getByText('How a change gets to the server · sync-flow.png · 48.2 KB')).toBeVisible()
+    await expect(within(box).getByText(/not uploaded with this version/)).toBeVisible()
+    await settle()
+    await expect(args.onChange).not.toHaveBeenCalled()
+  },
+}
+
+// Selected, an image has a bar: its description (alt text) to write, and Delete
+export const ImageSelected: Story = {
+  args: { value: withImages, flavor: 'page', label: 'Page', image: ideaImage, width: '44rem' },
+  play: async ({ canvasElement }) => {
+    const box = await surface(canvasElement)
+    await waitFor(() => expect(box.querySelector('.md-image img')).not.toBeNull())
+    // the chart, with no description yet: selected, the bar asks for one
+    await typing.click(within(box).getByText(/not uploaded with this version/))
+    const description = await within(box).findByRole('textbox', { name: /Description/ })
+    await typing.type(description, 'Monthly costs{Enter}')
+    await waitFor(() => expect(markdown(canvasElement)).toContain('![Monthly costs](images/chart.png)'))
+    // the other one, deleted
+    await typing.click(box.querySelector('.md-image img')!)
+    await typing.click(await within(box).findByRole('button', { name: 'Delete' }))
+    await waitFor(() => expect(markdown(canvasElement)).not.toContain('sync-flow.png'))
+    // the rest of the page as it was
+    await expect(markdown(canvasElement)).toContain('How a change gets to the server:')
+  },
+}

@@ -26,6 +26,7 @@ import {
 } from 'react'
 import { TextArea } from '../controls/TextArea.tsx'
 import { MarkdownView } from '../document/MarkdownView.tsx'
+import type { ExternalImages, ImageMedia } from '../document/MarkdownImage.tsx'
 import type { Node } from '@milkdown/kit/prose/model'
 import type { LiveDoc } from './live.ts'
 import type { Action, Flavor, PageMark, RichEditor, Selection, TableOp } from './milkdown.ts'
@@ -94,6 +95,13 @@ export interface MarkdownEditorProps {
    * sends what's typed as it's typed; the Markdown side is the page's to save, block by block.
    */
   live?: LiveDoc
+  /**
+   * A page's: what each image's address shows (the idea's images), drawn as the page draws it; the
+   * site's rule for other sites' images; and Replace, on a selected image (docs: Image uploads).
+   */
+  image?: ((url: string) => ImageMedia) | undefined
+  externalImages?: ExternalImages | undefined
+  onReplaceImage?: ((image: { src: string; setSrc: (src: string) => void }) => void) | undefined
   /** Nothing can be typed (edit access gone): the text stays, to read and copy. */
   readOnly?: boolean
   /** Before switching to the Markdown side (true) or back: false keeps it where it is. */
@@ -403,7 +411,15 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
     />
   )
 
-  const standIn = <StandIn value={props.value} placeholder={props.placeholder} page={flavor === 'page'} />
+  const standIn = (
+    <StandIn
+      value={props.value}
+      placeholder={props.placeholder}
+      page={flavor === 'page'}
+      image={props.image}
+      externalImages={props.externalImages}
+    />
+  )
   // counted from nine tenths of the limit
   const counted = props.limit !== undefined && props.value.length >= props.limit * 0.9
   const over = props.limit !== undefined && props.value.length > props.limit
@@ -491,6 +507,9 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
               onSelection={setSelection}
               onReady={setRich}
               live={props.live}
+              image={props.image}
+              externalImages={props.externalImages}
+              onReplaceImage={props.onReplaceImage}
             />
           </Suspense>
         )}
@@ -524,11 +543,28 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
 }
 
 /** Until the rich side is drawn: the text as it will look, not to be typed in yet. */
-function StandIn({ value, placeholder, page }: { value: string; placeholder?: string | undefined; page: boolean }) {
+function StandIn({
+  value,
+  placeholder,
+  page,
+  image,
+  externalImages,
+}: {
+  value: string
+  placeholder?: string | undefined
+  page: boolean
+  image?: ((url: string) => ImageMedia) | undefined
+  externalImages?: ExternalImages | undefined
+}) {
   return (
     <div className="md-editor-standin" aria-hidden="true">
       {value.trim() ? (
-        <MarkdownView tree={markdownTree(value)} variant={page ? 'document' : 'compact'} />
+        <MarkdownView
+          tree={markdownTree(value)}
+          variant={page ? 'document' : 'compact'}
+          {...(image ? { image } : {})}
+          {...(externalImages ? { externalImages } : {})}
+        />
       ) : (
         <p className="md-editor-standin-placeholder">{placeholder}</p>
       )}
