@@ -1,4 +1,4 @@
-// The Markdown size limits, and how much a live draft takes on: site admins set them per
+// The Markdown and image size limits, and how much a live draft takes on: site admins set them per
 // deployment (see Deployment settings in docs/architecture.md). Until the admin page exists they
 // come from the settings (limits in ideaf.yaml), with these defaults.
 export interface Limits {
@@ -6,6 +6,10 @@ export interface Limits {
   maxFileBytes: number
   /** Largest idea (all its Markdown together), in bytes. */
   maxIdeaBytes: number
+  /** Largest image, in bytes (docs: Image uploads). */
+  maxImageBytes: number
+  /** Most of one version's images together, in bytes. */
+  maxIdeaImageBytes: number
   draft: DraftLimits
 }
 
@@ -43,11 +47,15 @@ export const DEFAULT_DRAFT_LIMITS: DraftLimits = {
 export const DEFAULT_LIMITS: Limits = {
   maxFileBytes: 256 * 1024,
   maxIdeaBytes: 2 * 1024 * 1024,
+  maxImageBytes: 10 * 1024 * 1024,
+  maxIdeaImageBytes: 100 * 1024 * 1024,
   draft: DEFAULT_DRAFT_LIMITS,
 }
 export const LIMIT_RANGES = {
   maxFileBytes: { min: 16 * 1024, max: 1024 * 1024 },
   maxIdeaBytes: { min: 256 * 1024, max: 4 * 1024 * 1024 },
+  maxImageBytes: { min: 1024 * 1024, max: 100 * 1024 * 1024 },
+  maxIdeaImageBytes: { min: 1024 * 1024, max: 10 * 1024 * 1024 * 1024 },
   draft: {
     editors: { min: 1, max: 1000 },
     caretMs: { min: 16, max: 2000 },
@@ -68,10 +76,12 @@ export const LIMIT_RANGES = {
  */
 export const MAX_MESSAGE_BYTES = 4 * LIMIT_RANGES.maxIdeaBytes.max
 
-/** The limits in the settings (limits.max_file_bytes, max_idea_bytes and draft.*, checked against LIMIT_RANGES there). */
+/** The limits in the settings (limits.max_file_bytes, max_idea_bytes, the image limits and draft.*, checked against LIMIT_RANGES there). */
 export const limitsFrom = (limits: {
   max_file_bytes: number
   max_idea_bytes: number
+  max_image_bytes: number
+  max_idea_image_bytes: number
   draft: {
     editors: number
     caret_ms: number
@@ -84,6 +94,8 @@ export const limitsFrom = (limits: {
 }): Limits => ({
   maxFileBytes: limits.max_file_bytes,
   maxIdeaBytes: limits.max_idea_bytes,
+  maxImageBytes: limits.max_image_bytes,
+  maxIdeaImageBytes: limits.max_idea_image_bytes,
   draft: {
     editors: limits.draft.editors,
     caretMs: limits.draft.caret_ms,

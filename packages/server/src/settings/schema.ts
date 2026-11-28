@@ -186,7 +186,14 @@ export const settingsSchema = z.strictObject({
     })
     .default({}),
 
-  /** The Markdown size limits, in bytes, and what a live draft takes on (limits.ts). */
+  /** Images from other sites in ideas (`![](https://…)`): shown after a click, always, or never (a link only). */
+  external_images: choice(['click', 'always', 'never'])
+    .default('click')
+    .describe(
+      'Images from other sites in ideas: shown after a click (click, the default: showing one at once tells that site who reads the idea), always, or never (a link only)',
+    ),
+
+  /** The Markdown and image size limits, in bytes, and what a live draft takes on (limits.ts). */
   limits: z
     .strictObject({
       max_file_bytes: whole(LIMIT_RANGES.maxFileBytes.min, LIMIT_RANGES.maxFileBytes.max)
@@ -195,6 +202,12 @@ export const settingsSchema = z.strictObject({
       max_idea_bytes: whole(LIMIT_RANGES.maxIdeaBytes.min, LIMIT_RANGES.maxIdeaBytes.max)
         .default(DEFAULT_LIMITS.maxIdeaBytes)
         .describe('The largest idea, all its files together, in bytes'),
+      max_image_bytes: whole(LIMIT_RANGES.maxImageBytes.min, LIMIT_RANGES.maxImageBytes.max)
+        .default(DEFAULT_LIMITS.maxImageBytes)
+        .describe('The largest image, in bytes: one bigger is refused, by the web app and the API alike'),
+      max_idea_image_bytes: whole(LIMIT_RANGES.maxIdeaImageBytes.min, LIMIT_RANGES.maxIdeaImageBytes.max)
+        .default(DEFAULT_LIMITS.maxIdeaImageBytes)
+        .describe('The most of one version’s images together, in bytes'),
       draft: z
         .strictObject({
           editors: whole(LIMIT_RANGES.draft.editors.min, LIMIT_RANGES.draft.editors.max)
@@ -248,6 +261,8 @@ export const settingsSchema = z.strictObject({
     .default({
       max_file_bytes: DEFAULT_LIMITS.maxFileBytes,
       max_idea_bytes: DEFAULT_LIMITS.maxIdeaBytes,
+      max_image_bytes: DEFAULT_LIMITS.maxImageBytes,
+      max_idea_image_bytes: DEFAULT_LIMITS.maxIdeaImageBytes,
       draft: {
         editors: DEFAULT_DRAFT_LIMITS.editors,
         caret_ms: DEFAULT_DRAFT_LIMITS.caretMs,
