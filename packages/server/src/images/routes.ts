@@ -58,9 +58,6 @@ export function imageRoutes(deps: ImageRouteDeps) {
   const now = deps.now ?? Date.now
 
   async function upload(request: Request, idea: string): Promise<Response> {
-    if (request.method !== 'POST') {
-      return failed('invalid', 'upload an image with POST')
-    }
     const who = await deps.authenticate(request)
     if (who === null) {
       return failed('unauthorized', 'sign in to upload an image')
@@ -185,7 +182,8 @@ export function imageRoutes(deps: ImageRouteDeps) {
 
   /** The response for an image route, or null for any other path. */
   return async (request: Request, pathname: string): Promise<Response | null> => {
-    const up = UPLOAD.exec(pathname)
+    // a GET of the same path is list_images, an operation like any other
+    const up = request.method === 'POST' ? UPLOAD.exec(pathname) : null
     if (up) {
       return upload(request, decodeURIComponent(up[1]!))
     }

@@ -163,3 +163,14 @@ describe('the draft’s images', () => {
     expect((await service.images(2)).map((i) => i.path)).toContain('docs/images/a.png')
   })
 })
+
+describe('an image its text links to already', () => {
+  test('uploaded at last, is a change of its own: committing makes a version with it', async () => {
+    const { service, write } = await created()
+    expect(await write({ type: 'commit' })).toMatchObject({ ok: false, error: { message: 'the draft is empty' } })
+    // notes.md shows images/chart.png, which wasn't uploaded
+    value(await write(stage('f4', 'chart.png', H('c'))))
+    expect(value(await write({ type: 'commit' }))).toMatchObject({ version: 2 })
+    expect(await service.images(2)).toEqual([image('images/chart.png', H('c'))])
+  })
+})

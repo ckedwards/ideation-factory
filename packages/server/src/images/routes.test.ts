@@ -135,3 +135,41 @@ describe('fetching an image', () => {
     expect(new Uint8Array(await shown.arrayBuffer())).toEqual(svg)
   })
 })
+
+describe('listing an idea’s images', () => {
+  test('the draft’s, staged first, then a committed version’s, each with an address that shows it', async () => {
+    const riley = as('riley')
+    const { idea } = await riley.createIdea({
+      title: 'Listed',
+      files: [{ path: 'docs/a.md', content: '# A\n\n![missing](images/gone.png)\n' }],
+    })
+    await upload('riley', idea, 'f1', 'flow.png', await fixture('3x2.png'))
+    const draft = await riley.listImages({ idea, draft: true })
+    expect(draft).toMatchObject({
+      version: 1,
+      externalImages: 'click',
+      images: [
+        { path: 'docs/images/flow.png', staged: true, width: 3, height: 2 },
+        { path: 'docs/images/gone.png', reason: 'not uploaded' },
+      ],
+    })
+    await riley.changeDraft({
+      idea,
+      changes: [{ kind: 'insert', at: { start: 'f1' }, markdown: '![](images/flow.png)' }],
+    })
+    await riley.commitDraft({ idea })
+    const v2 = await riley.listImages({ idea })
+    expect(v2.version).toBe(2)
+    const flow = v2.images.find((i) => i.path === 'docs/images/flow.png') as { address: string }
+    expect((await get(flow.address)).status).toBe(200)
+    // the draft's list needs edit access; a version's, view
+    await as('maya').me({})
+    await riley.setAccess({
+      idea,
+      subject: { kind: 'user', id: handle('maya') },
+      access: { edit: false, share: false },
+    })
+    await expect(as('maya').listImages({ idea, draft: true })).rejects.toMatchObject({ code: 'forbidden' })
+    expect((await as('maya').listImages({ idea })).images).toHaveLength(2)
+  })
+})

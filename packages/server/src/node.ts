@@ -35,6 +35,7 @@ export async function startNode(settings: Settings): Promise<void> {
     limits: limitsFrom(settings.limits),
     auth,
     email: notificationEmailFrom(settings.email, production),
+    externalImages: settings.external_images,
   })
 
   // A new engine admits its storage only after about a minute (it must outlast

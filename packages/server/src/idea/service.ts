@@ -2815,7 +2815,13 @@ export class IdeaService {
   async #commit(request: WriteRequest) {
     const meta = await this.#requireMeta()
     const { latest, derived } = await this.#draftNow(request.caller)
-    if (derived.entries.length === 0) {
+    // an image its text links to, uploaded at last, is a change of its own
+    const before = await this.#versionImages(latest.version)
+    const had = new Set(before.flatMap((i) => (isSkipped(i) ? [] : [`${i.path}\n${i.hash}`])))
+    const newImages = imagesOfIdea(derived.built.idea, [await this.#stagedImages(), before]).some(
+      (i) => !isSkipped(i) && !had.has(`${i.path}\n${i.hash}`),
+    )
+    if (derived.entries.length === 0 && !newImages) {
       refuse('invalid', 'the draft is empty')
     }
     const built = derived.built
@@ -2830,7 +2836,7 @@ export class IdeaService {
         },
       )
     }
-    if (built.commands.length === 0) {
+    if (built.commands.length === 0 && !newImages) {
       refuse('invalid', 'the draft changes nothing')
     }
     this.#checkSizes(
@@ -3654,6 +3660,22 @@ export class IdeaService {
             height: r.height,
           },
     )
+  }
+
+  /**
+   * The images to show a version (the latest by default) with, or, for the draft, those uploaded into
+   * it and then the latest version's (`staged` marks those in the draft only).
+   */
+  async imageList(which: number | undefined | 'draft') {
+    if (which === 'draft') {
+      const meta = await this.#requireMeta()
+      const staged = await this.#stagedImages()
+      const there = new Set(staged.map((i) => i.path))
+      const latest = (await this.#versionImages(meta.latest)).filter((i) => !there.has(i.path))
+      return { version: meta.latest, images: [...staged.map((i) => ({ ...i, staged: true })), ...latest] }
+    }
+    const version = await this.#versionNumber(which)
+    return { version, images: await this.#versionImages(version) }
   }
 
   /** A version's images (and those its Markdown refers to that weren't uploaded), or the draft's staged ones. */

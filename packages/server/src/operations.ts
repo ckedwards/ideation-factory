@@ -28,6 +28,7 @@ import type {
   Result,
 } from './directory/types.ts'
 import { reviewerOf } from './idea/reviewer.ts'
+import { imageAddress } from './images/sign.ts'
 import type { IdeaWrite, WriteResult, WriteValue } from './idea/service.ts'
 import type { Registry } from './registry.ts'
 
@@ -482,6 +483,23 @@ export function createHandlers(actors: Client<Registry>): Handlers<Operations> {
           const v = input.version ?? (await idea.summary())?.latest ?? notFound("this idea doesn't exist")
           const [files, comments] = await Promise.all([idea.outline(v), idea.comments(v, reviewerOf(caller))])
           return { version: v, files, comments: openThreads(comments) }
+        }),
+      ),
+
+    listImages: (input, { caller, token }) =>
+      withAccess(input.idea, { caller, token }, input.draft ? 'edit' : 'view', () =>
+        read(async () => {
+          const { version, images } = await ideaOf(input.idea).imageList(input.draft ? 'draft' : input.version)
+          const { auth, externalImages = 'click' } = nodeDeps()
+          const now = Date.now()
+          return {
+            version,
+            externalImages,
+            // each stored one with an address to show it from, signed now that access is checked
+            images: images.map((image) =>
+              'reason' in image ? image : { ...image, address: imageAddress(auth.secret, input.idea, image.hash, now) },
+            ),
+          }
         }),
       ),
 
