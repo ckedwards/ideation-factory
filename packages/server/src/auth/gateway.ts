@@ -38,7 +38,15 @@ const RETRY_MS = 1_000
 class KeysUnavailable extends Error {}
 const PERSONAL_TOKEN = /^ideaf_/
 /** What a token limited to some teams or ideas may still write: those ideas' content. */
-const CONTENT_WRITES = new Set(['create_idea', 'sync', 'edit', 'add_comment', 'reply', 'resolve_comment'])
+const CONTENT_WRITES = new Set([
+  'create_idea',
+  'sync',
+  'edit',
+  'upload_image',
+  'add_comment',
+  'reply',
+  'resolve_comment',
+])
 
 /**
  * Who a request came from. `peer` is whoever connected. If that's one of the

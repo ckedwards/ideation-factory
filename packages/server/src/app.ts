@@ -1,15 +1,19 @@
 // The HTTP API: every operation from @ideaf/api under /api, routed and
 // validated by its definition, plus sign-in (forwarded to Better Auth in the
 // directory actor), the hosted MCP server (/mcp) and the OAuth discovery
-// documents MCP clients read, a bare sign-in page, /health, /api/openapi.json
-// and the unsubscribe links in emails. Every other path is the web app's.
-import { API_PATH, createRouter, openApiDocument, operations } from '@ideaf/api'
+// documents MCP clients read, a bare sign-in page, /health, /api/openapi.json,
+// the unsubscribe links in emails, and an idea's images (uploaded as bytes,
+// fetched from signed addresses: images/routes.ts). Every other path is the
+// web app's.
+import { API_PATH, createRouter, openApiDocument, operations, uploadImageOperation } from '@ideaf/api'
 import type { Client } from 'rivetkit/client'
-import { directoryOf } from './actors/pools.ts'
+import { directoryOf, ideaOf } from './actors/pools.ts'
 import type { AuthSettings } from './auth/config.ts'
 import { authGateway } from './auth/gateway.ts'
 import { cliCodePage, consentPage, loginPage } from './auth/pages.ts'
 import { CLI_CODE_PATH, MCP_PATH, SSO_PROVIDER_ID } from './auth/config.ts'
+import { nodeDeps } from './deps.ts'
+import { imageRoutes } from './images/routes.ts'
 import { createMcp } from './mcp.ts'
 import { unsubscribePage } from './mail/unsubscribe.ts'
 import { createHandlers } from './operations.ts'
@@ -56,6 +60,15 @@ export function createApp({
     onError,
   })
   const mcp = createMcp({ operations, handlers, gateway, baseURL: auth.baseURL, validateOutput, onError })
+  const images = imageRoutes({
+    authenticate: (request) => gateway.authenticate(request, uploadImageOperation),
+    permission: (idea, user, token) => directory.permission(idea, user, token),
+    stage: (idea, key, caller, write) => ideaOf(actors, idea).write({ key, caller, write }),
+    image: (idea, hash) => ideaOf(actors, idea).image(hash),
+    files: () => nodeDeps().files,
+    limits: () => nodeDeps().limits,
+    secret: auth.secret,
+  })
   return async (request, peer) => {
     const { pathname } = new URL(request.url)
     if (pathname === '/health') {
@@ -87,6 +100,11 @@ export function createApp({
     }
     if (pathname === `${API_PATH}/openapi.json`) {
       return Response.json(openapi)
+    }
+    // an idea's images: uploaded as bytes, and fetched from signed addresses
+    const image = await images(request, pathname)
+    if (image) {
+      return image
     }
     if (pathname === API_PATH || pathname.startsWith(`${API_PATH}/`)) {
       return (

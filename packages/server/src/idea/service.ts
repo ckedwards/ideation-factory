@@ -35,6 +35,14 @@ import {
   type OutlineEntry,
   type Idea,
   type StepResult,
+  IMAGE_TYPES,
+  imagePathFor,
+  imagePaths,
+  imagesOf,
+  type ImageType,
+  isSkipped,
+  type VersionImage,
+  type VersionImageEntry,
 } from '@ideaf/core'
 import { z } from 'zod'
 import type { CoreRunner } from '../core-pool/runner.ts'
@@ -146,6 +154,22 @@ export const IdeaWrite = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('deleteRestorePoint'), point: z.number().int().positive() }),
   /** Commits the draft as one version. */
   z.strictObject({ type: z.literal('commit') }),
+  /**
+   * An image uploaded for a page of the draft (docs: Image uploads), its bytes in the file store already
+   * (they never pass through here): staged in the draft, at the path chosen for it beside the page.
+   */
+  z.strictObject({
+    type: z.literal('stageImage'),
+    /** The page it's for, by file ID: it goes in images/ beside it. */
+    page: z.string().min(1).max(64),
+    /** The file's own name, or null for a pasted image, which takes the page's. */
+    name: z.string().min(1).max(255).nullable(),
+    hash: z.string().regex(/^[0-9a-f]{64}$/),
+    bytes: z.number().int().positive(),
+    mime: z.enum(Object.keys(IMAGE_TYPES) as [ImageType, ...ImageType[]]),
+    width: z.number().int().nonnegative().nullable(),
+    height: z.number().int().nonnegative().nullable(),
+  }),
   z.strictObject({ type: z.literal('reject'), suggestion: z.string() }),
   z.strictObject({
     type: z.literal('reply'),
@@ -214,6 +238,8 @@ export type WriteValue =
   | { kind: 'discarded'; point: number | null }
   /** A restore point deleted. */
   | { kind: 'deleted'; point: number }
+  /** An image staged in the draft, at `path`; `reused`, the same picture was there already. */
+  | { kind: 'image'; path: string; reused: boolean }
   /** Suggestions accepted into the draft, and those left out. */
   | { kind: 'drafted'; accepted: string[]; skipped: Skipped[] }
   | { kind: 'resolved'; comment: string; resolved: boolean }
@@ -419,6 +445,8 @@ interface PointDraft {
   entries: DraftItem[]
   authors: Array<{ block: string; by: string; at: number }>
   moved: Array<{ words: string; by: string; at: number }>
+  /** The images staged in it (draft_images' rows), so restoring it brings its pictures back. */
+  images?: Array<IdeaDB['draft_images']>
 }
 /**
  * A restore point about to be taken, or relabelled: its number, whether it's new to the list (`fresh`),
@@ -813,6 +841,8 @@ export class IdeaService {
           return await this.#deletePoint(request, write.point)
         case 'commit':
           return await this.#commit(request)
+        case 'stageImage':
+          return await this.#stageImage(request, write)
         case 'reply':
           return await this.#reply(request, write)
         case 'resolve':
@@ -883,6 +913,8 @@ export class IdeaService {
         stored,
         steps: [],
         outcomes: [],
+        // none uploaded yet: those its Markdown shows are listed as not uploaded
+        images: imagesOfIdea(idea, []),
       })
       await tx
         .insertInto('status_changes')
@@ -1971,6 +2003,7 @@ export class IdeaService {
       entries: derived.entries,
       authors: await this.#db.selectFrom('draft_authors').selectAll().execute(),
       moved: await this.#db.selectFrom('draft_moved').select(['words', 'by', 'at']).orderBy('seq').execute(),
+      images: await this.#db.selectFrom('draft_images').selectAll().orderBy('path').execute(),
     } satisfies PointDraft)
     const seq = (last?.seq ?? 0) + 1
     const row = {
@@ -2564,6 +2597,10 @@ export class IdeaService {
     })
     return this.#keepDraft(request, { ok: true, value: { kind: 'discarded', point: point?.seq ?? null } }, next, {
       point,
+      // its images go with it: the restore point keeps them
+      also: async (tx) => {
+        await tx.deleteFrom('draft_images').execute()
+      },
       events: [{ name: 'draft', payload: { by: request.caller, discarded: { point: point?.seq ?? null } } }],
     })
   }
@@ -2658,6 +2695,11 @@ export class IdeaService {
         for (const a of kept.authors) {
           await tx.insertInto('draft_authors').values(a).execute()
         }
+        // its images, as they were staged
+        await tx.deleteFrom('draft_images').execute()
+        for (const image of kept.images ?? []) {
+          await tx.insertInto('draft_images').values(image).execute()
+        }
       },
       events: [{ name: 'draft', payload: { by: request.caller, restored: true } }],
     })
@@ -2705,6 +2747,68 @@ export class IdeaService {
       value: { kind: 'drafted', accepted: added.map((a) => a.comment), skipped },
     }
     return this.#keepDraft(request, result, next)
+  }
+
+  /**
+   * An image uploaded for a page of the draft, stored by hash already: staged at the path chosen for it
+   * (images/ beside the page, under its own name or the page's), unless a version or the draft has
+   * that picture at that path already. Refused if the version's images would pass
+   * limits.max_idea_image_bytes. The draft's text links to it in a change of its own.
+   */
+  async #stageImage(request: WriteRequest, write: Extract<IdeaWrite, { type: 'stageImage' }>) {
+    await this.#requireMeta()
+    const { latest, derived } = await this.#draftNow(request.caller)
+    const page = derived.built.files.find((f) => f.id === write.page)
+    if (!page) {
+      refuse('not_found', `the draft has no file ${write.page}`)
+    }
+    const staged = await this.#stagedImages()
+    const previous = (await this.#versionImages(latest.version)).filter((i): i is VersionImage => !isSkipped(i))
+    // every path in the idea: its pages (and those the draft deletes, which a restore brings back) and images
+    const taken = new Map<string, string | null>()
+    for (const f of [...derived.built.files, ...derived.built.deleted, ...latest.idea.files]) {
+      taken.set(f.path, null)
+    }
+    for (const image of [...previous, ...staged]) {
+      taken.set(image.path, image.hash)
+    }
+    const { path, reused } = imagePathFor({
+      page: page!.path,
+      name: write.name,
+      type: write.mime,
+      hash: write.hash,
+      taken,
+    })
+    const sizes = new Map([...previous, ...staged].map((i) => [i.path, i.bytes]))
+    sizes.set(path, write.bytes)
+    const total = [...sizes.values()].reduce((a, b) => a + b, 0)
+    if (total > this.#limits.maxIdeaImageBytes) {
+      refuse('too_large', `This idea’s images would pass ${megabytes(this.#limits.maxIdeaImageBytes)}.`, {
+        bytes: total,
+        limit: this.#limits.maxIdeaImageBytes,
+      })
+    }
+    const result: WriteResult = { ok: true, value: { kind: 'image', path, reused } }
+    const events: IdeaEvent[] = [{ name: 'draft', payload: { by: request.caller } }]
+    await this.#transaction(async (tx) => {
+      if (!reused) {
+        await tx
+          .insertInto('draft_images')
+          .values({
+            path,
+            hash: write.hash,
+            bytes: write.bytes,
+            type: write.mime,
+            width: write.width,
+            height: write.height,
+            by: JSON.stringify(request.caller),
+            at: this.#now(),
+          })
+          .execute()
+      }
+      await this.#remember(tx, request.key, result, events)
+    })
+    return { result, events }
   }
 
   /** Commits the draft as one version. Every change must still apply: outdated ones are undone or redone first. */
@@ -2867,6 +2971,8 @@ export class IdeaService {
        * difference is resolved on the caller's machine and sent as changes on top of the draft.
        */
       overwriteDraft?: boolean
+      /** Images uploaded with it (a sync's): first in line for its Markdown's references */
+      images?: VersionImageEntry[]
     } = {},
   ) {
     const number = meta.latest + 1
@@ -2956,6 +3062,13 @@ export class IdeaService {
       },
     }
     const stored = await this.#storeContents(idea)
+    // its images: those its Markdown refers to, uploaded with it, staged in the draft it commits, or
+    // the version before's
+    const images = imagesOfIdea(idea, [
+      ...(more.images ? [more.images] : []),
+      ...(more.clearDraft ? [await this.#stagedImages()] : []),
+      await this.#versionImages(latest.version),
+    ])
     const events: IdeaEvent[] = [
       // the documents' steps onto the new version first, so editors have them when it's announced
       ...(draft?.events ?? []),
@@ -2981,7 +3094,12 @@ export class IdeaService {
         stored,
         steps,
         outcomes,
+        images,
       })
+      if (more.clearDraft) {
+        // committed: what its text shows is in the version, and what it doesn't is left out
+        await tx.deleteFrom('draft_images').execute()
+      }
       await tx
         .updateTable('idea')
         .set({ latest: number, ...(gitHint ? { git_uri: gitHint.uri, git_branch: gitHint.branch } : {}) })
@@ -3503,6 +3621,62 @@ export class IdeaService {
     return this.#latest
   }
 
+  /** The images staged in the draft. */
+  async #stagedImages(): Promise<VersionImage[]> {
+    const rows = await this.#db.selectFrom('draft_images').selectAll().orderBy('path').execute()
+    return rows.map((r) => ({
+      path: r.path,
+      hash: r.hash,
+      bytes: r.bytes,
+      type: r.type as ImageType,
+      width: r.width,
+      height: r.height,
+    }))
+  }
+
+  /** A version's images, and those its Markdown refers to that weren't uploaded. */
+  async #versionImages(version: number): Promise<VersionImageEntry[]> {
+    const rows = await this.#db
+      .selectFrom('version_images')
+      .selectAll()
+      .where('version', '=', version)
+      .orderBy('path')
+      .execute()
+    return rows.map((r) =>
+      r.hash === null
+        ? { path: r.path, reason: r.skipped ?? 'not uploaded' }
+        : {
+            path: r.path,
+            hash: r.hash,
+            bytes: r.bytes!,
+            type: r.type as ImageType,
+            width: r.width,
+            height: r.height,
+          },
+    )
+  }
+
+  /** A version's images (and those its Markdown refers to that weren't uploaded), or the draft's staged ones. */
+  async images(version: number | 'draft'): Promise<VersionImageEntry[]> {
+    return version === 'draft' ? this.#stagedImages() : this.#versionImages(version)
+  }
+
+  /**
+   * Whether the idea refers to an image's content: a version holds it, or the draft has it staged.
+   * Its type, to serve it by, or null: knowing a hash from elsewhere fetches nothing.
+   */
+  async image(hash: string): Promise<{ type: ImageType } | null> {
+    const row =
+      (await this.#db
+        .selectFrom('version_images')
+        .select('type')
+        .where('hash', '=', hash)
+        .limit(1)
+        .executeTakeFirst()) ??
+      (await this.#db.selectFrom('draft_images').select('type').where('hash', '=', hash).limit(1).executeTakeFirst())
+    return row?.type ? { type: row.type as ImageType } : null
+  }
+
   /** Puts a version's contents in the file store (before the version is committed, so it never points at missing contents). */
   async #storeContents(idea: Idea): Promise<{ hashes: Map<string, string>; bytes: Map<string, number> }> {
     const hashes = new Map<string, string>()
@@ -3530,6 +3704,8 @@ export class IdeaService {
       stored: { hashes: Map<string, string>; bytes: Map<string, number> }
       steps: Array<{ step: number; command: unknown; addresses: string[]; authors?: Caller[] }>
       outcomes: CommentOutcome[]
+      /** Its images: those its Markdown refers to (imagesOf) */
+      images: VersionImageEntry[]
     },
   ): Promise<void> {
     const authorsOf = (step: { authors?: Caller[] }) => step.authors ?? [v.caller]
@@ -3557,6 +3733,15 @@ export class IdeaService {
           bytes: v.stored.bytes.get(file.id)!,
           unit_ids: JSON.stringify(file.unitIds),
         })
+        .execute()
+    }
+    for (const image of v.images) {
+      const stored = isSkipped(image)
+        ? { hash: null, bytes: null, type: null, width: null, height: null, skipped: image.reason }
+        : { ...image, path: undefined, skipped: null }
+      await tx
+        .insertInto('version_images')
+        .values({ ...stored, version: v.number, path: image.path })
         .execute()
     }
     for (const step of v.steps) {
@@ -3748,4 +3933,20 @@ const Q = {
   outboxNextAt: prepared<Record<string, never>>()((db: Kysely<IdeaDB>) =>
     db.selectFrom('outbox').select((eb) => eb.fn.min<number>('next_at').as('next')),
   ),
+}
+
+/** An idea's images, as a version holds them: those its Markdown refers to, from the first source that has each. */
+function imagesOfIdea(idea: Idea, sources: ReadonlyArray<readonly VersionImageEntry[]>): VersionImageEntry[] {
+  // only a file with an image in it is worth parsing
+  return imagesOf(
+    idea.files.filter((f) => f.source.includes('![')),
+    sources,
+    imagePaths,
+  )
+}
+
+/** "100 MB": a limit, said as people read it. */
+function megabytes(bytes: number): string {
+  const mb = bytes / (1024 * 1024)
+  return `${Number.isInteger(mb) ? mb : mb.toFixed(1)} MB`
 }

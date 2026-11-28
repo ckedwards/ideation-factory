@@ -70,8 +70,9 @@ export async function startNode(settings: Settings): Promise<void> {
   const draftLive = createDraftLive({ actors, gateway, limits: limitsFrom(settings.limits).draft })
   const server = Bun.serve<LiveData | DraftLiveData>({
     port: settings.port,
-    // the largest upload a site may allow, with room for its encoding (limits.ts); Bun answers 413 past it
-    maxRequestBodySize: MAX_MESSAGE_BYTES,
+    // the largest upload a site may allow, with room for its encoding (limits.ts), or the largest image
+    // this site takes, which is sent as it is (images/routes.ts); Bun answers 413 past it
+    maxRequestBodySize: Math.max(MAX_MESSAGE_BYTES, limitsFrom(settings.limits).maxImageBytes + 64 * 1024),
     fetch: (request, server) => {
       const upgraded =
         live.upgrade(request, server as Server<LiveData>) ?? draftLive.upgrade(request, server as Server<DraftLiveData>)
