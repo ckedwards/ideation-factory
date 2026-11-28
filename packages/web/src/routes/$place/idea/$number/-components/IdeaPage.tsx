@@ -14,6 +14,8 @@ import {
   Button,
   type CardSize,
   changedRanges,
+  type ExternalImages,
+  type ImageMedia,
   CommentGutter,
   CommentTicks,
   headings,
@@ -52,6 +54,13 @@ export interface IdeaPageProps extends ThreadActions {
   source: string
   /** Comparing: the file as it was in an earlier version (empty if it didn't exist then). */
   compare?: { base: number; source: string } | null
+  /** Shown in place of the file's text: an image opened from the tree (ImageFile). */
+  shownInstead?: ReactNode
+  /**
+   * What each image address in the file shows (`image`), and in the version it's compared with
+   * (`baseImage`), with the site's rule for other sites' images: the idea's images (images.ts).
+   */
+  images?: { image: (url: string) => ImageMedia; baseImage?: (url: string) => ImageMedia; external: ExternalImages }
   /** Above the document: an older version, or what's being compared. */
   banner?: ReactNode
   /** The versions panel. */
@@ -444,116 +453,132 @@ export function IdeaPage(props: IdeaPageProps) {
     <IdeaPageLayout
       nav={nav}
       document={
-        <>
-          <div
-            ref={document}
-            // focusable, for the arrow keys to move a block at a time and C to comment on one
-            // (SelectionMenu)
-            {...(canComment && !base && !props.editing && !props.showSource
-              ? { tabIndex: 0, role: 'region', 'aria-label': 'File', 'aria-keyshortcuts': 'ArrowDown ArrowUp C' }
-              : {})}
-            className="idea-file-text"
-            // a click off a comment's mark puts its card down
-            onClick={(event) => {
-              if (!(event.target as Element).closest('[data-comment-id]')) {
-                setActive(null)
-              }
-            }}
-          >
-            {/* where the whole file's comments are, for the gutter: the top of the file, by its line */}
-            <span className="idea-file-anchors" aria-hidden>
-              {onFile.map((c) => (
-                <span key={c.info.id} data-comment-id={c.info.id} />
-              ))}
-            </span>
-            {/* while editing, the editor's own bar is at the top, and the file's name under it */}
-            {!props.editing && props.banner}
-            {!props.editing && (
-              // shown only where the comments can't sit beside the text, and come after it (IdeaPage.css)
-              <a className="idea-narrow-note" href="#idea-comments">
-                {open.length === 0 ? 'Comments' : open.length === 1 ? '1 comment' : `${open.length} comments`} ↓
-              </a>
-            )}
-            {base && !props.editing && !props.showSource && (
-              <ChangeSummary
-                sections={
-                  sections.filter((h) => {
-                    const end = sectionEnd(sections, h)
-                    return h.level >= 2 && changed.some((range) => range.start < end && h.offset < range.end)
-                  }).length
+        props.shownInstead ? (
+          <div className="idea-file-text">{props.shownInstead}</div>
+        ) : (
+          <>
+            <div
+              ref={document}
+              // focusable, for the arrow keys to move a block at a time and C to comment on one
+              // (SelectionMenu)
+              {...(canComment && !base && !props.editing && !props.showSource
+                ? { tabIndex: 0, role: 'region', 'aria-label': 'File', 'aria-keyshortcuts': 'ArrowDown ArrowUp C' }
+                : {})}
+              className="idea-file-text"
+              // a click off a comment's mark puts its card down
+              onClick={(event) => {
+                if (!(event.target as Element).closest('[data-comment-id]')) {
+                  setActive(null)
                 }
-                changes={changed.length}
-                root={document}
-              />
-            )}
-            {props.editing ? (
-              props.editing.document({
-                shown: inText.map((c) => ({ id: c.info.id, resolved: c.info.resolved })),
-                active,
-                onSelect: setActive,
-              })
-            ) : props.showSource ? (
-              <pre className="idea-source">
-                <code>{source}</code>
-              </pre>
-            ) : base ? (
-              <Redline base={base} current={{ source, tree }} renderCode={renderMermaid} />
-            ) : (
-              <MarkdownView
-                tree={tree}
-                marks={inText.flatMap((c) =>
-                  c.place.kind === 'text'
-                    ? [{ id: c.info.id, start: c.place.start, end: c.place.end, active: c.info.id === active }]
-                    : [],
-                )}
-                sectionMarks={inText.flatMap((c) =>
-                  c.place.kind === 'section'
-                    ? [{ id: c.info.id, heading: c.place.heading, active: c.info.id === active }]
-                    : [],
-                )}
-                blockMarks={inText.flatMap((c) =>
-                  c.place.kind === 'block'
-                    ? [{ id: c.info.id, block: c.place.start, active: c.info.id === active }]
-                    : [],
-                )}
-                renderCode={renderMermaid}
-                onMarkClick={setActive}
-              />
-            )}
-            {!narrow && !base && !props.showSource && (
-              // where the comments are in the whole file, down its right edge, a click to each
-              <CommentTicks
-                documentRef={document}
-                comments={order.flatMap((id) => {
-                  const c = all.find((one) => one.info.id === id)
-                  return c ? [{ id, label: tickLabel(c) }] : []
-                })}
-                active={active}
-                onSelect={jumpTo}
-              />
-            )}
-            <SelectionMenu
-              documentRef={document}
-              source={source}
-              enabled={canComment && !base && !props.editing && !props.showSource}
-              addToReview={props.addToReview ?? false}
-              {...(props.onComment ? { onComment: props.onComment } : {})}
-              {...(props.onSuggest ? { onSuggest: props.onSuggest } : {})}
-              {...(props.suggestionOf ? { suggestionOf: props.suggestionOf } : {})}
-              {...(props.onSectionComment
-                ? {
-                    onSectionComment: (section, body, pending) =>
-                      props.onSectionComment?.(section.heading, body, pending),
+              }}
+            >
+              {/* where the whole file's comments are, for the gutter: the top of the file, by its line */}
+              <span className="idea-file-anchors" aria-hidden>
+                {onFile.map((c) => (
+                  <span key={c.info.id} data-comment-id={c.info.id} />
+                ))}
+              </span>
+              {/* while editing, the editor's own bar is at the top, and the file's name under it */}
+              {!props.editing && props.banner}
+              {!props.editing && (
+                // shown only where the comments can't sit beside the text, and come after it (IdeaPage.css)
+                <a className="idea-narrow-note" href="#idea-comments">
+                  {open.length === 0 ? 'Comments' : open.length === 1 ? '1 comment' : `${open.length} comments`} ↓
+                </a>
+              )}
+              {base && !props.editing && !props.showSource && (
+                <ChangeSummary
+                  sections={
+                    sections.filter((h) => {
+                      const end = sectionEnd(sections, h)
+                      return h.level >= 2 && changed.some((range) => range.start < end && h.offset < range.end)
+                    }).length
                   }
-                : {})}
-              {...(props.onBlockComment
-                ? { onBlockComment: (block, body, pending) => props.onBlockComment?.(block.start, body, pending) }
-                : {})}
-            />
-          </div>
-          {/* room to scroll past the end: the last heading can come to the top, as the contents takes it */}
-          <div ref={scrollPast} className="idea-scroll-past" aria-hidden />
-        </>
+                  changes={changed.length}
+                  root={document}
+                />
+              )}
+              {props.editing ? (
+                props.editing.document({
+                  shown: inText.map((c) => ({ id: c.info.id, resolved: c.info.resolved })),
+                  active,
+                  onSelect: setActive,
+                })
+              ) : props.showSource ? (
+                <pre className="idea-source">
+                  <code>{source}</code>
+                </pre>
+              ) : base ? (
+                <Redline
+                  base={base}
+                  current={{ source, tree }}
+                  renderCode={renderMermaid}
+                  {...(props.images
+                    ? {
+                        image: props.images.image,
+                        baseImage: props.images.baseImage ?? props.images.image,
+                        externalImages: props.images.external,
+                      }
+                    : {})}
+                />
+              ) : (
+                <MarkdownView
+                  tree={tree}
+                  marks={inText.flatMap((c) =>
+                    c.place.kind === 'text'
+                      ? [{ id: c.info.id, start: c.place.start, end: c.place.end, active: c.info.id === active }]
+                      : [],
+                  )}
+                  sectionMarks={inText.flatMap((c) =>
+                    c.place.kind === 'section'
+                      ? [{ id: c.info.id, heading: c.place.heading, active: c.info.id === active }]
+                      : [],
+                  )}
+                  blockMarks={inText.flatMap((c) =>
+                    c.place.kind === 'block'
+                      ? [{ id: c.info.id, block: c.place.start, active: c.info.id === active }]
+                      : [],
+                  )}
+                  renderCode={renderMermaid}
+                  onMarkClick={setActive}
+                  {...(props.images ? { image: props.images.image, externalImages: props.images.external } : {})}
+                />
+              )}
+              {!narrow && !base && !props.showSource && (
+                // where the comments are in the whole file, down its right edge, a click to each
+                <CommentTicks
+                  documentRef={document}
+                  comments={order.flatMap((id) => {
+                    const c = all.find((one) => one.info.id === id)
+                    return c ? [{ id, label: tickLabel(c) }] : []
+                  })}
+                  active={active}
+                  onSelect={jumpTo}
+                />
+              )}
+              <SelectionMenu
+                documentRef={document}
+                source={source}
+                enabled={canComment && !base && !props.editing && !props.showSource}
+                addToReview={props.addToReview ?? false}
+                {...(props.onComment ? { onComment: props.onComment } : {})}
+                {...(props.onSuggest ? { onSuggest: props.onSuggest } : {})}
+                {...(props.suggestionOf ? { suggestionOf: props.suggestionOf } : {})}
+                {...(props.onSectionComment
+                  ? {
+                      onSectionComment: (section, body, pending) =>
+                        props.onSectionComment?.(section.heading, body, pending),
+                    }
+                  : {})}
+                {...(props.onBlockComment
+                  ? { onBlockComment: (block, body, pending) => props.onBlockComment?.(block.start, body, pending) }
+                  : {})}
+              />
+            </div>
+            {/* room to scroll past the end: the last heading can come to the top, as the contents takes it */}
+            <div ref={scrollPast} className="idea-scroll-past" aria-hidden />
+          </>
+        )
       }
       panel={
         // while editing too: the comments, what an edit usually answers, and the versions, headed by

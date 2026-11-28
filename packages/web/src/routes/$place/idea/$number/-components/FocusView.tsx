@@ -23,7 +23,9 @@ import {
   type CardSize,
   CommentGutter,
   defaultResolveLink,
+  type ExternalImages,
   headings,
+  type ImageMedia,
   MarkdownView,
   renderMermaid,
   SegmentedControl,
@@ -81,6 +83,8 @@ export interface FocusViewProps {
   /** "v1 · 22h ago" */
   version: ReactNode
   pages: FocusPage[]
+  /** What each image address on a page (by its path) shows, and the site's rule for other sites' images (images.ts). */
+  images?: (path: string) => { image: (url: string) => ImageMedia; external: ExternalImages }
   /** The file the Files tab shows: what entering carries from, and leaving carries to. */
   file: string
   phase: FocusPhase
@@ -602,6 +606,7 @@ export function FocusView(props: FocusViewProps) {
             current={page.id === current.page}
             editor={editing ? editing.sheet(page.id) : null}
             menu={props.fileMenu?.(page.id)}
+            images={props.images?.(page.path)}
             active={active}
             onActive={setActive}
             actions={actions}
@@ -686,6 +691,7 @@ function Sections(props: {
 interface RowProps {
   /** The page's file's own ⋯. */
   menu?: RowMenuItem[] | undefined
+  images?: { image: (url: string) => ImageMedia; external: ExternalImages } | undefined
   index: number
   of: number
   page: FocusPage
@@ -792,6 +798,7 @@ function Row(props: RowProps) {
               )}
               renderCode={renderMermaid}
               onMarkClick={(id) => comments && props.onActive(id)}
+              {...(props.images ? { image: props.images.image, externalImages: props.images.external } : {})}
             />
             <SelectionMenu
               documentRef={text}
