@@ -16,7 +16,9 @@ export interface ImageOptions {
   image?: ((url: string) => ImageMedia) | undefined
   externalImages?: ExternalImages | undefined
   /** Replace, on a selected image: the editor's to upload another file and point the image at it. */
-  onReplaceImage?: ((image: { src: string; setSrc: (src: string) => void }) => void) | undefined
+  onReplaceImage?:
+    | ((image: { src: string; setSrc: (src: string) => void; failed: (why: string) => void }) => void)
+    | undefined
 }
 
 /** The image views drawn now: drawn again when what an address shows changes (the image list read again). */
@@ -85,7 +87,20 @@ export function imageView(
       const onReplace = options().onReplaceImage
       if (onReplace) {
         buttons.push(
-          button('Replace', () => onReplace({ src: node.attrs['src'] as string, setSrc: (src) => setAttrs({ src }) })),
+          button('Replace', () =>
+            onReplace({
+              src: node.attrs['src'] as string,
+              setSrc: (src) => setAttrs({ src }),
+              // why it didn't go, in the bar until it's closed
+              failed: (why) => {
+                const said = document.createElement('span')
+                said.className = 'md-image-bar-problem'
+                said.setAttribute('role', 'alert')
+                said.textContent = why
+                bar.append(said)
+              },
+            }),
+          ),
         )
       }
       buttons.push(

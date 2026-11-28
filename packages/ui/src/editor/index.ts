@@ -7,3 +7,4 @@ export {
   preloadMarkdownEditor,
 } from './MarkdownEditor.tsx'
 export type { Action, Flavor, PageMark } from './milkdown.ts'
+export { shrinkToFit, UploadRefused } from './uploads.ts'

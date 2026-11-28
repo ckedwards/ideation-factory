@@ -29,7 +29,8 @@ import { MarkdownView } from '../document/MarkdownView.tsx'
 import type { ExternalImages, ImageMedia } from '../document/MarkdownImage.tsx'
 import type { Node } from '@milkdown/kit/prose/model'
 import type { LiveDoc } from './live.ts'
-import type { Action, Flavor, PageMark, RichEditor, Selection, TableOp } from './milkdown.ts'
+import type { UploadOptions } from './uploads.ts'
+import type { Action, Flavor, PageMark, RichEditor, RichOptions, Selection, TableOp } from './milkdown.ts'
 import { type PlainEdit, plainEdit, plainHeading, plainLink, plainShortcut, plainTable } from './plain.ts'
 import { ContextMenu, type ContextMenuAt } from './ContextMenu.tsx'
 import { EditorOwner } from './owner.ts'
@@ -101,7 +102,10 @@ export interface MarkdownEditorProps {
    */
   image?: ((url: string) => ImageMedia) | undefined
   externalImages?: ExternalImages | undefined
-  onReplaceImage?: ((image: { src: string; setSrc: (src: string) => void }) => void) | undefined
+  onReplaceImage?: RichOptions['onReplaceImage']
+  /** A page's: uploading an image pasted, dropped or picked (uploads.ts), and the site's limit on one. */
+  onUploadImage?: UploadOptions['onUploadImage']
+  maxImageBytes?: number | undefined
   /** Nothing can be typed (edit access gone): the text stays, to read and copy. */
   readOnly?: boolean
   /** Before switching to the Markdown side (true) or back: false keeps it where it is. */
@@ -171,6 +175,8 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
   // the editor's right-click menu: where, and what it's on
   const [context, setContext] = useState<ContextMenuAt | null>(null)
   const textarea = useRef<HTMLTextAreaElement>(null)
+  // the Image button's file chooser
+  const picker = useRef<HTMLInputElement>(null)
   const root = useRef<HTMLDivElement>(null)
   // this editor's popups are tagged with it (owner.ts)
   const owner = useId()
@@ -304,6 +310,11 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
     }
     if (action === 'link') {
       openLink()
+    } else if (action === 'image') {
+      // the file chooser; what's picked uploads on the rich side
+      if (!plain) {
+        picker.current?.click()
+      }
     } else if (plain && (action === 'undo' || action === 'redo')) {
       // the box's own history
       textarea.current?.focus()
@@ -442,6 +453,7 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
           inTable={!plain && selection.inTable}
           markdown={markdown}
           onMarkdown={switchTo}
+          images={Boolean(props.onUploadImage) && !plain}
           onAction={act}
           heading={plain ? null : selection.heading}
           onHeading={(level) => {
@@ -510,8 +522,26 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
               image={props.image}
               externalImages={props.externalImages}
               onReplaceImage={props.onReplaceImage}
+              onUploadImage={props.onUploadImage}
+              maxImageBytes={props.maxImageBytes}
             />
           </Suspense>
+        )}
+        {props.onUploadImage && (
+          <input
+            ref={picker}
+            type="file"
+            accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml"
+            multiple
+            hidden
+            onChange={(event) => {
+              const files = [...(event.currentTarget.files ?? [])]
+              event.currentTarget.value = ''
+              if (files.length > 0) {
+                rich?.addImages(files)
+              }
+            }}
+          />
         )}
         <ContextMenu
           at={context}

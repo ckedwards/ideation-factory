@@ -31,6 +31,8 @@ export interface RichSurfaceProps {
   image?: RichOptions['image']
   externalImages?: RichOptions['externalImages']
   onReplaceImage?: RichOptions['onReplaceImage']
+  onUploadImage?: RichOptions['onUploadImage']
+  maxImageBytes?: RichOptions['maxImageBytes']
 }
 
 export default function RichSurface(props: RichSurfaceProps) {
@@ -74,6 +76,12 @@ export default function RichSurface(props: RichSurfaceProps) {
       },
       get onReplaceImage() {
         return latest.current.onReplaceImage
+      },
+      get onUploadImage() {
+        return latest.current.onUploadImage
+      },
+      get maxImageBytes() {
+        return latest.current.maxImageBytes
       },
     }
     void createRichEditor(options).then((made_) => {

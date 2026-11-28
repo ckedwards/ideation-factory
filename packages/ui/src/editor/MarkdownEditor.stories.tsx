@@ -928,3 +928,127 @@ export const ImageSelected: Story = {
     await expect(markdown(canvasElement)).toContain('How a change gets to the server:')
   },
 }
+
+// a 1×1 PNG, as a file a person would paste or pick
+const png = (name: string) =>
+  new File(
+    [
+      Uint8Array.from(
+        atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='),
+        (c) => c.charCodeAt(0),
+      ),
+    ],
+    name,
+    { type: 'image/png' },
+  )
+const paste = (box: HTMLElement, files: File[]) => {
+  const data = new DataTransfer()
+  for (const f of files) {
+    data.items.add(f)
+  }
+  box.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+}
+// an upload the story finishes when it says
+function deferred() {
+  let resolve!: (value: { link: string }) => void
+  let reject!: (error: Error) => void
+  const promise = new Promise<{ link: string }>((a, b) => {
+    resolve = a
+    reject = b
+  })
+  return { promise, resolve, reject }
+}
+
+// Pasted: a placeholder where it'll be, over the text, while it uploads; then the image, as one change
+export const ImageUpload: Story = {
+  args: { value: 'Before.\n\nAfter.', flavor: 'page', label: 'Page', width: '40rem' },
+  render: (args) => {
+    const sending = deferred()
+    ;(window as unknown as { sending: typeof sending }).sending = sending
+    return (
+      <Box
+        {...args}
+        maxImageBytes={10 * 1024 * 1024}
+        onUploadImage={(_file, how) => {
+          how.progress(0.4)
+          ;(window as unknown as { asked: unknown }).asked = how.name
+          return sending.promise
+        }}
+      />
+    )
+  },
+  play: async ({ canvasElement }) => {
+    const box = await surface(canvasElement)
+    await typing.click(within(box).getByText('Before.'))
+    paste(box, [png('image.png')])
+    // over the text, not in it: the Markdown hasn't changed
+    await expect(await within(canvasElement).findByText('Uploading image.png')).toBeVisible()
+    await expect(markdown(canvasElement)).toBe('Before.\n\nAfter.')
+    // a pasted image has no name of its own: it's the page's to choose
+    await expect((window as unknown as { asked: unknown }).asked).toBeNull()
+    ;(window as unknown as { sending: ReturnType<typeof deferred> }).sending.resolve({ link: 'images/page-1.png' })
+    await waitFor(() => expect(markdown(canvasElement)).toBe('Before.\n\n![](images/page-1.png)\n\nAfter.'))
+    await expect(within(canvasElement).queryByText('Uploading image.png')).toBeNull()
+  },
+}
+
+// The connection dropped: a line saying so in its place, with Try again
+export const ImageUploadFails: Story = {
+  args: { value: 'Before.', flavor: 'page', label: 'Page', width: '40rem' },
+  render: (args) => {
+    let tries = 0
+    return (
+      <Box
+        {...args}
+        onUploadImage={() =>
+          ++tries === 1 ? Promise.reject(new Error('offline')) : Promise.resolve({ link: 'images/flow.png' })
+        }
+      />
+    )
+  },
+  play: async ({ canvasElement }) => {
+    const box = await surface(canvasElement)
+    await typing.click(within(box).getByText('Before.'))
+    paste(box, [png('flow.png')])
+    const line = await within(canvasElement).findByRole('alert')
+    await expect(line).toHaveTextContent("flow.png didn't upload. The connection dropped.")
+    await typing.click(within(line).getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(markdown(canvasElement)).toContain('![](images/flow.png)'))
+  },
+}
+
+// Refused before it's sent: too big (with Shrink it to fit, for a picture), or not an image we take
+export const ImageRefused: Story = {
+  args: { value: 'Before.', flavor: 'page', label: 'Page', width: '40rem' },
+  render: (args) => <Box {...args} maxImageBytes={40} onUploadImage={fn()} />,
+  play: async ({ canvasElement }) => {
+    const box = await surface(canvasElement)
+    await typing.click(within(box).getByText('Before.'))
+    paste(box, [png('flow.png')])
+    const big = await within(canvasElement).findByRole('alert')
+    await expect(big).toHaveTextContent(/^flow\.png is \d+ B\. This site takes images up to 40 B\./)
+    await expect(within(big).getByRole('button', { name: 'Shrink it to fit' })).toBeVisible()
+    await typing.click(within(big).getByRole('button', { name: 'Dismiss' }))
+    await waitFor(() => expect(within(canvasElement).queryByRole('alert')).toBeNull())
+    paste(box, [new File(['....ftypheic'], 'photo.heic', { type: 'image/heic' })])
+    await expect(await within(canvasElement).findByRole('alert')).toHaveTextContent(
+      'photo.heic is a HEIC file. Use PNG, JPEG, GIF, WebP or SVG.',
+    )
+    await expect(markdown(canvasElement)).toBe('Before.')
+  },
+}
+
+// The Image button, after Table, on a page that can upload: picks files, which go in in order
+export const ImageButton: Story = {
+  args: { value: 'Before.', flavor: 'page', label: 'Page', width: '44rem' },
+  render: (args) => <Box {...args} onUploadImage={(file) => Promise.resolve({ link: `images/${file.name}` })} />,
+  play: async ({ canvasElement }) => {
+    const box = await surface(canvasElement)
+    await typing.click(within(box).getByText('Before.'))
+    const button = within(canvasElement).getByRole('button', { name: 'Image' })
+    await expect(button).toBeVisible()
+    const input = canvasElement.querySelector<HTMLInputElement>('input[type="file"]')!
+    await userEvent.upload(input, [png('a.png'), png('b.png')])
+    await waitFor(() => expect(markdown(canvasElement)).toBe('Before.\n\n![](images/a.png)\n\n![](images/b.png)'))
+  },
+}

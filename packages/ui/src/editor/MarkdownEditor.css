@@ -642,3 +642,62 @@
   font: inherit;
   font-size: var(--text-sm);
 }
+.md-editor-surface .md-image-bar-problem {
+  flex-basis: 100%;
+  color: var(--lost);
+  font-size: var(--text-sm);
+}
+/* where a dragged file lands: a line between the blocks */
+.md-drop-line {
+  background: var(--accent);
+}
+/* an image uploading: the picture itself, dimmed, with a ring filling; over the text, not in it */
+.md-editor-surface .md-upload {
+  display: grid;
+  gap: var(--space-1);
+  justify-items: start;
+  margin: var(--space-2) 0;
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  user-select: none;
+}
+.md-editor-surface .md-upload-preview {
+  max-width: 100%;
+  height: auto;
+  border: var(--hairline) solid var(--rule);
+  border-radius: var(--radius);
+  opacity: 0.45;
+}
+.md-editor-surface .md-upload-status {
+  display: inline-flex;
+  gap: var(--space-2);
+  align-items: center;
+  color: var(--ink-2);
+}
+.md-editor-surface .md-upload-ring {
+  width: 1.1rem;
+  height: 1.1rem;
+}
+.md-editor-surface .md-upload-track {
+  stroke: var(--rule-strong);
+}
+.md-editor-surface .md-upload-done {
+  stroke: var(--accent);
+  transition: stroke-dasharray 120ms linear;
+}
+/* one that didn't go: a line in its place, saying why */
+.md-editor-surface .md-upload.is-failed {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  padding: var(--space-2) var(--space-3);
+  border: var(--hairline) solid color-mix(in srgb, var(--warn) 45%, transparent);
+  border-left: 3px solid var(--warn);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--warn) 10%, var(--surface));
+  color: var(--ink);
+}
+.md-editor-surface .md-upload-text {
+  flex: 1 1 16rem;
+}
