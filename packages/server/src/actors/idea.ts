@@ -96,6 +96,23 @@ export const idea = actor({
     // what a stopped actor hadn't sent yet goes now
     void c.keepAwake(flushOutbox(c))
   },
+  // its timers go with it: one firing after it's stopped reads its state, which throws where nothing
+  // catches it and takes the whole process down. What they'd have done is lost with the presence
+  // they were for (memory only): a left restore point not taken, a typing event not sent
+  onSleep: (c) => {
+    for (const timer of c.vars.leaving.values()) {
+      clearTimeout(timer)
+    }
+    c.vars.leaving.clear()
+    if (c.vars.presenceSweep) {
+      clearTimeout(c.vars.presenceSweep)
+      c.vars.presenceSweep = null
+    }
+    if (c.vars.draftEventTimer) {
+      clearTimeout(c.vars.draftEventTimer)
+      c.vars.draftEventTimer = null
+    }
+  },
   actions: {
     /**
      * A write (idea/service.ts), answered once it stands; one at a time, as each builds on the version before.
@@ -273,14 +290,19 @@ function left(c: PresenceContext, gone: Gone): void {
   c.vars.leaving.set(
     gone.user,
     setTimeout(() => {
-      c.vars.leaving.delete(gone.user)
-      if (c.vars.presence.has(gone.user)) {
-        return
+      try {
+        c.vars.leaving.delete(gone.user)
+        if (c.vars.presence.has(gone.user)) {
+          return
+        }
+        c.vars.typers.delete(gone.user)
+        void (c.vars.writes ??= writerOf(c))({ kind: 'left', user: gone.user }).catch((error: unknown) =>
+          c.log.error({ msg: 'the restore point on leaving failed', error: String(error) }),
+        )
+      } catch (error) {
+        // the actor stopped some other way than sleeping (onSleep clears this): nothing to do now
+        console.warn('a left restore point was skipped: the idea had stopped', String(error))
       }
-      c.vars.typers.delete(gone.user)
-      void (c.vars.writes ??= writerOf(c))({ kind: 'left', user: gone.user }).catch((error: unknown) =>
-        c.log.error({ msg: 'the restore point on leaving failed', error: String(error) }),
-      )
     }, leftDelayMs()),
   )
 }
