@@ -275,6 +275,30 @@ describe('an image renamed in the draft', () => {
     expect(await service.images('draft')).toEqual([])
   })
 
+  test('undone by its key however long its path is', async () => {
+    const { service, write } = await shown()
+    const far = `research/${'interviews/'.repeat(8)}images/2026-11-customer-session-whiteboard.png`
+    expect(`image:${far}`.length).toBeGreaterThan(64)
+    value(await write(rename('docs/images/a.png', far)))
+    value(await write({ type: 'undraft', key: `image:${far}` }))
+    expect(await service.images('draft')).toEqual([])
+    expect((await service.draft()).changes).toEqual([])
+  })
+
+  test('the version’s path of one the draft has moved already is refused: it’s renamed where it is now', async () => {
+    const { service, write } = await shown()
+    value(await write(rename('docs/images/a.png', 'docs/images/b.png')))
+    // as the tree shows it with the draft closed: the version's path
+    expect(await write(rename('docs/images/a.png', 'docs/images/c.png'))).toMatchObject({
+      ok: false,
+      error: {
+        code: 'conflict',
+        message: 'docs/images/a.png is renamed in the draft already, to docs/images/b.png: rename that one',
+      },
+    })
+    expect((await service.draft()).renamedImages.map((r) => r.path)).toEqual(['docs/images/b.png'])
+  })
+
   test('with its folder’s pages, in one write: the page’s own link stays, and others follow', async () => {
     const { service, write } = await shown()
     const before = await sourceOf(service, 'f1')
