@@ -18,7 +18,8 @@ const rows: InboxRowView[] = [
     actor: maya,
     update: 'commented: “Which timeout?”',
     newCount: 3,
-    at: NOW - 5 * 60_000,
+    // five minutes ago, but never before midnight: just after it, that would be yesterday
+    at: Math.max(NOW - 5 * 60_000, new Date(NOW).setHours(0, 0, 1, 0)),
   },
   {
     id: 'i2',
