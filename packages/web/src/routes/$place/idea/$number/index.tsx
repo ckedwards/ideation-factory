@@ -11,6 +11,7 @@ import { meQuery, teamQuery } from '../../../../api.ts'
 import { type ActivityItem, IdeaOverview } from './-components/IdeaOverview.tsx'
 import { ideaLinks } from './-components/links.ts'
 import { useClosedFolders } from './-components/closed-folders.ts'
+import { imagesQuery, isListedFile, isStored } from './-components/images.ts'
 import { commentsOf } from './-components/live.ts'
 import { filesQuery, ideaQuery, loadIdeaPage, outlineQuery, reviewsQuery } from './-components/queries.ts'
 import { ReviewPanel } from './-components/ReviewPanel.tsx'
@@ -41,6 +42,8 @@ function Overview() {
   const { data: idea } = useSuspenseQuery(ideaQuery(id))
   const { data: pulled } = useSuspenseQuery(filesQuery(id, idea.latest))
   const { data: outlines } = useSuspenseQuery(outlineQuery(id, idea.latest))
+  // its images are files of its too: rows in the tree once they're read, as on the Files page
+  const images = useQuery(imagesQuery(id, idea.latest))
   const comments = commentsOf(id, queryClient)
   const { data: threads } = useLiveSuspenseQuery((q) =>
     q.from({ thread: comments }).orderBy(({ thread }) => thread.createdAt, 'asc'),
@@ -162,7 +165,16 @@ function Overview() {
     <>
       <IdeaOverview
         files={{
-          files: pulled.files.map((f) => ({ id: f.file, path: f.path, href: links.files({ file: f.path }) })),
+          files: [
+            ...pulled.files.map((f) => ({ id: f.file, path: f.path, href: links.files({ file: f.path }) })),
+            ...(images.data?.images ?? []).filter(isListedFile).map((image) => ({
+              id: `image:${image.path}`,
+              path: image.path,
+              href: links.files({ file: image.path }),
+              fixed: true,
+              ...(isStored(image) ? {} : { notUploaded: image.reason }),
+            })),
+          ],
           current: null,
           closed: closedFolders,
           onClosedChange: setClosedFolders,

@@ -50,6 +50,22 @@ export const InTheDraft: Story = {
   },
 }
 
+/** One the repository has that wasn't uploaded: why, where the picture would be, and the pages that use it. */
+export const NotUploaded: Story = {
+  args: {
+    image: {
+      path: 'docs/images/walkthrough.png',
+      reason: 'walkthrough.png is 14.2 MB. This site takes images up to 10 MB.',
+    },
+  },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText('This image wasn’t uploaded')).toBeVisible()
+    await expect(canvas.getByText('walkthrough.png is 14.2 MB. This site takes images up to 10 MB.')).toBeVisible()
+    await expect(canvas.queryByRole('img')).toBeNull()
+    await expect(canvas.getByRole('link', { name: 'docs/offline.md' })).toBeVisible()
+  },
+}
+
 /** No page shows it any more. */
 export const Unused: Story = {
   args: { usedBy: [] },

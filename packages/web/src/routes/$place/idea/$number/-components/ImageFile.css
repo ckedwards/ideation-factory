@@ -29,6 +29,25 @@
   border-radius: var(--radius);
   background: var(--surface);
 }
+/* one that wasn't uploaded: a box where the picture would be, saying why */
+.image-file-absent {
+  display: grid;
+  gap: var(--space-1);
+  place-content: center;
+  justify-items: center;
+  max-width: 40rem;
+  min-height: 12rem;
+  padding: var(--space-4);
+  border: var(--hairline) dashed var(--rule-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+  text-align: center;
+}
+.image-file-absent strong {
+  color: var(--ink);
+}
 .image-file-uses {
   color: var(--ink-2);
   font-size: var(--text-sm);

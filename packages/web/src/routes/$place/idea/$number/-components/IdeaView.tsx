@@ -18,7 +18,7 @@ import type { IdeaLinks } from './links.ts'
 import { useEditing } from './editing.tsx'
 import { commentsOf } from './live.ts'
 import { commentsQuery, draftQuery, filesQuery, ideaQuery, outlineQuery, reviewsQuery } from './queries.ts'
-import { imageResolver, imagesQuery, isStored, type StoredImage } from './images.ts'
+import { imageResolver, imagesQuery, isListedFile, isStored } from './images.ts'
 import { ImageFile } from './ImageFile.tsx'
 import { commentInfo, commentWrites, usePeople } from './shared.tsx'
 import { VersionBanner } from './VersionBanner.tsx'
@@ -489,7 +489,9 @@ export function IdeaView({ id, links, v, base: wantedBase, file: path, comment: 
   }
   // the idea's images: rows in the tree, each in its folder, and one opened from it in place of a page's
   // text. While the draft's open, those its text shows (new ones marked), and the version's it no longer
-  // does, struck through, as committing leaves them out; otherwise the version's
+  // does, struck through, as committing leaves them out; otherwise the version's. One sync couldn't send
+  // (too big, say) is a file of the repository's, so it's a row too, in gray, saying why; one no file's
+  // at (a mistyped link) isn't
   const imageList = viewing ? draftImages.data : shownImages.data
   const pageSources = viewing
     ? viewing.files.map((f) => ({ path: f.path, content: f.content }))
@@ -501,9 +503,23 @@ export function IdeaView({ id, links, v, base: wantedBase, file: path, comment: 
     }
   }
   const imageHref = (to: string) => (viewing ? toFile(to) : links.files({ v: shownV, file: to }))
-  const imageRows: FileTreeFile[] = (imageList?.images ?? []).filter(isStored).flatMap((image): FileTreeFile[] => {
-    const staged = 'staged' in image && image.staged === true
+  const imageRows: FileTreeFile[] = (imageList?.images ?? []).filter(isListedFile).flatMap((image): FileTreeFile[] => {
     const used = shownIn.has(image.path)
+    if (!isStored(image)) {
+      // the draft's text no longer shows it: committing leaves it out, and there's nothing here to lose
+      return viewing && !used
+        ? []
+        : [
+            {
+              id: `image:${image.path}`,
+              path: image.path,
+              href: imageHref(image.path),
+              fixed: true,
+              notUploaded: image.reason,
+            },
+          ]
+    }
+    const staged = 'staged' in image && image.staged === true
     // uploaded into the draft and not shown by it: committing leaves it out, so it isn't listed
     if (viewing && staged && !used) {
       return []
@@ -519,9 +535,7 @@ export function IdeaView({ id, links, v, base: wantedBase, file: path, comment: 
     ]
   })
   const openedImage =
-    path && isImagePath(path)
-      ? imageList?.images.find((i): i is StoredImage => isStored(i) && i.path === path)
-      : undefined
+    path && isImagePath(path) ? imageList?.images.find((i) => isListedFile(i) && i.path === path) : undefined
   const pagesShowing = (image: string) => (shownIn.get(image) ?? []).map((p) => ({ path: p, href: imageHref(p) }))
 
   // the focus view's pages: while the draft's in use, its files as the Files tree has them (new ones
