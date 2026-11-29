@@ -156,7 +156,8 @@ export function IdeaView({ id, links, v, base: wantedBase, file: path, comment: 
   // the images of the version shown, and of the one it's compared with
   const shownImages = useQuery(imagesQuery(id, version))
   const baseImages = useQuery({ ...imagesQuery(id, base ?? 0), enabled: base !== null })
-  const draftImages = useQuery({ ...imagesQuery(id, 'draft'), enabled: editing && drafting !== null })
+  // the draft's images: shown while it's open, and what the tree's actions act on whenever there's a draft
+  const draftImages = useQuery({ ...imagesQuery(id, 'draft'), enabled: drafting !== null })
   const images = {
     image: imageResolver(file.path, shownImages.data),
     ...(base !== null ? { baseImage: imageResolver(baseFile?.path ?? file.path, baseImages.data) } : {}),
@@ -549,7 +550,22 @@ export function IdeaView({ id, links, v, base: wantedBase, file: path, comment: 
       },
     ]
   })
-  movableImages.current = imageRows.filter((row) => !row.fixed).map((row) => row.path)
+  // what a folder's rename takes with its pages: the draft's images where the draft has them, whether or
+  // not it's open, as the rename goes into the draft (the version's paths can be out of date there)
+  movableImages.current = viewing
+    ? imageRows.filter((row) => !row.fixed).map((row) => row.path)
+    : drafting
+      ? (() => {
+          const listed = (draftImages.data?.images ?? []).filter(isStored)
+          const away = new Set(listed.flatMap((i) => ('was' in i && i.was ? [i.was] : [])))
+          const shown = new Set(
+            drafting.files.flatMap((f) => (f.content.includes('![') ? imagePaths(f.path, f.content) : [])),
+          )
+          return listed
+            .filter((i) => shown.has(i.path) && !(!('staged' in i && i.staged) && away.has(i.path)))
+            .map((i) => i.path)
+        })()
+      : []
   const openedImage =
     path && isImagePath(path) ? imageList?.images.find((i) => isListedFile(i) && i.path === path) : undefined
   const pagesShowing = (image: string) => (shownIn.get(image) ?? []).map((p) => ({ path: p, href: imageHref(p) }))
@@ -603,7 +619,10 @@ export function IdeaView({ id, links, v, base: wantedBase, file: path, comment: 
             <ImageFile
               image={openedImage}
               usedBy={pagesShowing(openedImage.path)}
-              staged={'staged' in openedImage && openedImage.staged === true}
+              // uploaded into the draft, not only renamed in it (the same picture, at a new path)
+              staged={
+                'staged' in openedImage && openedImage.staged === true && !('was' in openedImage && openedImage.was)
+              }
             />
           ) : path && isImagePath(path) ? (
             <p className="idea-image-missing">{imageList ? `No image is at ${path}.` : 'Opening…'}</p>
