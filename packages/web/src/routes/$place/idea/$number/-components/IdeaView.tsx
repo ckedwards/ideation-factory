@@ -215,6 +215,8 @@ export function IdeaView({ id, links, v, base: wantedBase, file: path, comment: 
   // not while comparing), the box opening under it
   const [fileBox, setFileBox] = useState(false)
   const onFile = threads.filter((t) => t.anchor?.kind === 'file' && t.anchor.file === file.id)
+  // the images the tree can rename or move, as it shows them (worked out further down, each render)
+  const movableImages = useRef<string[]>([])
   const files = useFileActions({
     idea: id,
     draft: drafting,
@@ -223,7 +225,9 @@ export function IdeaView({ id, links, v, base: wantedBase, file: path, comment: 
     nameOf: (user) => people.get(user)?.name ?? 'Someone',
     openDraft: () => setEditing(true),
     showFile: (to) => void navigate({ href: toFile(to) }),
-    shown: file.path,
+    // an image opened from the tree is what's shown, in place of a page
+    shown: path && isImagePath(path) ? path : file.path,
+    images: () => movableImages.current,
     onNote: setToast,
   })
   // an older version's file the latest doesn't have (deleted since): its text can come back, as a new
@@ -503,6 +507,10 @@ export function IdeaView({ id, links, v, base: wantedBase, file: path, comment: 
     }
   }
   const imageHref = (to: string) => (viewing ? toFile(to) : links.files({ v: shownV, file: to }))
+  // one the draft renamed is staged at its new path: the version's, at its old, is the same image
+  const renamedFrom = new Set(
+    viewing ? (imageList?.images ?? []).flatMap((image) => ('was' in image && image.was ? [image.was] : [])) : [],
+  )
   const imageRows: FileTreeFile[] = (imageList?.images ?? []).filter(isListedFile).flatMap((image): FileTreeFile[] => {
     const used = shownIn.has(image.path)
     if (!isStored(image)) {
@@ -514,26 +522,34 @@ export function IdeaView({ id, links, v, base: wantedBase, file: path, comment: 
               id: `image:${image.path}`,
               path: image.path,
               href: imageHref(image.path),
+              image: true,
               fixed: true,
               notUploaded: image.reason,
             },
           ]
     }
     const staged = 'staged' in image && image.staged === true
-    // uploaded into the draft and not shown by it: committing leaves it out, so it isn't listed
-    if (viewing && staged && !used) {
+    // uploaded into the draft and not shown by it: committing leaves it out, so it isn't listed; nor
+    // is the version's copy of one the draft renamed, at its old path
+    if (viewing && !used && (staged || renamedFrom.has(image.path))) {
       return []
     }
+    const was = staged && image.was ? image.was : null
+    const state = !viewing ? null : was ? 'renamed' : staged ? 'new' : used ? null : 'deleted'
     return [
       {
         id: `image:${image.path}`,
         path: image.path,
         href: imageHref(image.path),
-        state: viewing ? (staged ? 'new' : used ? null : 'deleted') : null,
-        fixed: true,
+        state,
+        was,
+        image: true,
+        // one no page shows goes with the commit: there's nothing to do to it from here
+        ...(state === 'deleted' ? { fixed: true } : {}),
       },
     ]
   })
+  movableImages.current = imageRows.filter((row) => !row.fixed).map((row) => row.path)
   const openedImage =
     path && isImagePath(path) ? imageList?.images.find((i) => isListedFile(i) && i.path === path) : undefined
   const pagesShowing = (image: string) => (shownIn.get(image) ?? []).map((p) => ({ path: p, href: imageHref(p) }))

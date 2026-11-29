@@ -8,7 +8,7 @@
 // of them stored before Commit, Preview or leaving.
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { ApiError, type Operations, type Output } from '@ideaf/api'
-import { type DraftChange, markdownTree, parseMarkdown, plainLine } from '@ideaf/core'
+import { type DraftChange, type ImageRename, markdownTree, parseMarkdown, plainLine } from '@ideaf/core'
 import { type Person, PresenceStack, Redline, renderMermaid } from '@ideaf/ui'
 import type { PageMark } from '@ideaf/ui/editor'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -30,7 +30,7 @@ import { usePeople } from './shared.tsx'
 import { draftQuery, filesQuery, ideaQuery, restorePointQuery, restorePointsQuery } from './queries.ts'
 import type { DraftVersion } from './VersionList.tsx'
 import { type EarlierDraft, EarlierDraftBand, EarlierDraftDialogs } from './EarlierDrafts.tsx'
-import { filesChanged, rowsOf } from './draft-rows.ts'
+import { filesChanged, rowsOf, withImageRenames } from './draft-rows.ts'
 import { commitRows } from './commit-files.ts'
 import { imageResolver, imagesQuery } from './images.ts'
 import { type FileView, personOf, type Placement, type Thread } from './view.ts'
@@ -465,13 +465,22 @@ export function useEditing(args: UseEditingArgs): Editing | null {
   }
   // the list of changes: one row each, but one for a folder renamed or deleted, with one Undo
   const deletedPath = (file: string) => draft.deleted.find((d) => d.file === file)?.path ?? null
+  // an image the draft renames is a change too, beside the folder's renames when it moved with them
+  const renamedImages = draft.renamedImages ?? []
   const rows = rowsOf(
-    draft.changes,
+    withImageRenames(draft.changes, renamedImages, (image) => ({
+      key: image.key,
+      change: { kind: 'rename-image' as const, path: image.path, was: image.was },
+      by: image.by,
+      at: image.at,
+      authors: [image.by],
+      problem: null,
+    })),
     deletedPath,
     draft.files.map((f) => f.path),
   )
   const latestText = new Map(args.latestFiles.map((f) => [f.file, f.content]))
-  const files = filesChanged(draft.files, draft.deleted.length, latestText)
+  const files = filesChanged(draft.files, draft.deleted.length, latestText) + renamedImages.length
   // the panel's and the bar's: the same draft, and the same ways of acting on it
   const panelProps: EditPanelProps = {
     version: draft.version,
@@ -483,7 +492,15 @@ export function useEditing(args: UseEditingArgs): Editing | null {
     })),
     files,
     together: together(draft, rows.length, files, present, args.me, args.people),
-    commitFiles: commitRows(draft.files, draft.deleted, latestText),
+    // an image renamed is listed with the files, as a file renamed is: it has no text to compare
+    commitFiles: commitRows(
+      [
+        ...draft.files,
+        ...renamedImages.map((i) => ({ file: i.key, path: i.path, content: '', made: null, was: i.was })),
+      ],
+      draft.deleted,
+      new Map([...latestText, ...renamedImages.map((i) => [i.key, ''] as const)]),
+    ).map((row) => (row.file?.startsWith('image:') ? { ...row, file: null } : row)),
     // the file compared with the latest version, as Preview shows it
     onCompareFile: (file) =>
       void saved().then((ok) => {
@@ -739,7 +756,7 @@ function distinctPeople(people: Person[]): Person[] {
 }
 
 /** A change as the list of changes names it; `pathOf` names a file the draft deletes. */
-function describe(change: DraftChange, pathOf: (file: string) => string | null = () => null): string {
+function describe(change: DraftChange | ImageRename, pathOf: (file: string) => string | null = () => null): string {
   const heading = (source: string) => /^\s*#{1,6}\s/.test(source)
   switch (change.kind) {
     case 'insert':
@@ -765,6 +782,7 @@ function describe(change: DraftChange, pathOf: (file: string) => string | null =
     case 'create-file':
       return `Added ${change.path}`
     case 'rename-file':
+    case 'rename-image':
       return `Renamed ${change.was} to ${change.path}`
     case 'delete-file':
       return `Deleted ${pathOf(change.file) ?? 'a file'}`

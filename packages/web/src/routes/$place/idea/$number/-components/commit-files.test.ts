@@ -21,6 +21,24 @@ const lines = (rows: CommitRow[]) =>
   )
 
 describe('the files a commit takes', () => {
+  test('an image renamed is listed as a file renamed is, and counts in its folder’s rename', () => {
+    // an image has no text: its input is its rename alone, as the dialog gives it
+    const image = (path: string, was: string) => file(`image:${path}`, path, { was, content: '' })
+    const alone = [file('f1', 'docs/offline.md'), image('docs/images/states.png', 'docs/images/flow.png')]
+    expect(lines(commitRows(alone, [], new Map([...latestOf(alone), ['image:docs/images/states.png', '']])))).toEqual([
+      'docs/',
+      '  images/',
+      '    ~~flow.png~~ states.png · Renamed',
+    ])
+    const folder = [
+      file('f1', 'handbook/offline.md', { was: 'docs/offline.md' }),
+      image('handbook/images/flow.png', 'docs/images/flow.png'),
+    ]
+    expect(
+      lines(commitRows(folder, [], new Map([...latestOf(folder), ['image:handbook/images/flow.png', '']]))),
+    ).toEqual(['~~docs~~ handbook/ · Renamed · 2 files'])
+  })
+
   test('as a tree of the files it touches: new, edited, moved, a folder renamed, a folder emptied', () => {
     const files = [
       file('f1', 'offline.md'),
