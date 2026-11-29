@@ -133,4 +133,18 @@ describe('images through the cli', () => {
     expect(await Bun.file(join(other.dir, 'pics/a.png')).exists()).toBe(false)
     expect(await Bun.file(join(other.dir, 'pics/flow.png')).exists()).toBe(true)
   })
+
+  test('renamed only in its case, pull renames the file here, never removes it', async () => {
+    const r = await repo({ 'plan.md': '# Plan\n\n![a](pics/a.png)\n' })
+    await Bun.write(join(r.dir, 'pics/a.png'), await fixture('3x2.png'))
+    const { idea } = (await r.ideaf('start', '--title', 'Case', '--json')).json()
+    await api().changeDraft({ idea, changes: [{ kind: 'rename-image', path: 'pics/A.png', was: 'pics/a.png' }] })
+    const pulled = await r.ideaf('pull')
+    expect(pulled.exit).toBe(0)
+    expect(pulled.out).toContain('pics/a.png → pics/A.png')
+    // on a disk that ignores case these are one file: it's renamed, so the picture is still there
+    const names = [...new Bun.Glob('pics/*').scanSync(r.dir)]
+    expect(names).toEqual(['pics/A.png'])
+    expect(new Uint8Array(await Bun.file(join(r.dir, 'pics/A.png')).arrayBuffer())).toEqual(await fixture('3x2.png'))
+  })
 })
