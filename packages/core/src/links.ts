@@ -72,8 +72,11 @@ export function linkFixes(idea: Idea, renames: readonly Rename[], moves: readonl
       const { path, rest } = splitAddress(address.raw)
       const target = resolve(from, decode(path))
       const moved = byOldPath.get(target) ?? target
-      // as written, it still leads there from where its file will be: leave it
-      if (resolve(to, decode(path)) === moved) {
+      // as written, it still leads there from where its file will be: leave it. Unless its file changes
+      // folders and it now leaves its folder only to come back in (../docs/images/a.png, from docs):
+      // that's a move undone, and it's written as it was before, so undoing leaves no change behind
+      const written = decode(path).replace(/^(\.\/)+/, '')
+      if (resolve(to, decode(path)) === moved && (from === to || written === relativeTo(to, moved))) {
         continue
       }
       edits.push({ start: address.start, end: address.end, text: encode(relativeTo(to, moved), address.angle) + rest })

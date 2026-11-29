@@ -324,6 +324,31 @@ describe('an image renamed or moved', () => {
     ])
   })
 
+  test('a page moved and moved back reads as it did: its links aren’t left reaching round', () => {
+    const base = pages()
+    const there = linkFixes(base, [{ file: 'f1', path: 'handbook/offline.md' }])
+    // the page as the move left it, in its new folder
+    const moved = createIdea([
+      {
+        path: 'handbook/offline.md',
+        source: there.reduce((source, fix) => source.replace(fix.was, fix.source), base.files[0]!.source),
+      },
+      { path: 'notes.md', source: base.files[1]!.source },
+    ])
+    expect(moved.files[0]!.source).toContain('![the flow](../docs/images/flow.png "Flow")')
+    const back = linkFixes(moved, [{ file: 'f1', path: 'docs/offline.md' }])
+    // ../docs/images/flow.png still leads there from docs, but it's written as it was
+    expect(sources(back)).toEqual(['![the flow](images/flow.png "Flow")', '[f]: images/flow.png'])
+  })
+
+  test('a link written with ./ that still leads there is left as its author wrote it', () => {
+    const base = createIdea([
+      { path: 'research/notes.md', source: 'After [the interviews](./interviews.md).\n' },
+      { path: 'research/interviews.md', source: 'Five people.\n' },
+    ])
+    expect(linkFixes(base, folderRenames(base, 'research', 'findings'))).toEqual([])
+  })
+
   test('an image nothing links to needs no fixes', () => {
     expect(linkFixes(pages(), [], [{ was: 'docs/images/unused.png', path: 'docs/images/kept.png' }])).toEqual([])
   })
