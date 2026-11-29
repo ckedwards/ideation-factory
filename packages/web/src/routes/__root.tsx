@@ -1,5 +1,6 @@
 // Every page: signed in first (to the sign-in page if not), then the app's
-// frame: its bar across the top, its navigation beside the page.
+// frame: its bar across the top, its navigation beside the page. Signed out
+// later, while a page is open, the page says so in place (SignedOutBar).
 import { useState } from 'react'
 import type { QueryClient } from '@tanstack/react-query'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
@@ -8,6 +9,7 @@ import { AppShell, Empty, Link, Page, PageHeader, SearchInput, type Theme } from
 import { membershipsQuery, meQuery, unreadQuery } from '../api.ts'
 import { AppBar } from '../components/AppBar.tsx'
 import { AppNav, type NavPage } from '../components/AppNav.tsx'
+import { SignedOutBar } from '../components/SignedOutBar.tsx'
 import { accessToken, SignedOut, signInHref, signOut } from '../session.ts'
 import { savedTheme, setTheme } from '../theme.ts'
 import './-root.css'
@@ -80,6 +82,8 @@ function Root() {
         />
       }
     >
+      {/* signed out while the page is open: said here, the page kept as it is */}
+      <SignedOutBar />
       <Outlet />
     </AppShell>
   )

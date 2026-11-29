@@ -18,7 +18,16 @@
 // Edit access gone, the page turns read-only, with what was typed still there to copy. While the draft
 // is full (its limit of windows, the server's limits.draft.editors), it's read-only and still live,
 // until someone leaves.
-import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import {
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import { ApiError } from '@ideaf/api'
 import { type DraftChange, draftChanges, type EditorBlock, type Idea } from '@ideaf/core'
 import { Button } from '@ideaf/ui'
@@ -26,6 +35,7 @@ import { MarkdownEditor, type MarkdownEditorHandle, type PageMark } from '@ideaf
 import type { LiveDoc, LiveStatus } from '@ideaf/ui/editor/live'
 import { useBlocker } from '@tanstack/react-router'
 import { api } from '../../../../../api.ts'
+import { isSignedOut, markUnsaved, onSessionChange } from '../../../../../session.ts'
 import type { DraftLive } from './draft-live.ts'
 import { type IdeaImages, imageResolver, uploadImage } from './images.ts'
 import type { Draft, EditingView } from './editing.tsx'
@@ -245,9 +255,16 @@ export function DraftEditor(props: DraftEditorProps) {
     return choosing || (live !== null && (live.pending() > 0 || live.status() === 'gone'))
   }
   const onUnsaved = props.onUnsaved
+  // what the signed-out bar says it keeps (session.ts), by this editor
+  const editorKey = useId()
   useEffect(() => {
-    onUnsaved?.(unsaved())
+    const now = unsaved()
+    onUnsaved?.(now)
+    markUnsaved(editorKey, now)
   }, [text, status, liveStatus, markdownSide, onUnsaved])
+  useEffect(() => () => markUnsaved(editorKey, false), [editorKey])
+  // signed out: nothing can be saved until signed in again, which the line says rather than Offline
+  const signedOut = useSyncExternalStore(onSessionChange, isSignedOut)
 
   // going elsewhere in the app waits for what's typed to be stored; one that fails asks first. Closing
   // the tab or reloading can't wait, so the browser asks
@@ -259,7 +276,12 @@ export function DraftEditor(props: DraftEditorProps) {
       if (await flush()) {
         return false
       }
-      return !window.confirm('What you typed isn’t saved to the draft. Leave anyway?')
+      // signed out, leaving goes to the sign-in page, and what's typed here goes with the page
+      return !window.confirm(
+        isSignedOut()
+          ? 'You’re signed out, so what you typed isn’t saved to the draft. Sign in from the bar at the top to keep it. Leave anyway?'
+          : 'What you typed isn’t saved to the draft. Leave anyway?',
+      )
     },
     enableBeforeUnload: unsaved,
   })
@@ -455,7 +477,9 @@ export function DraftEditor(props: DraftEditorProps) {
             ? 'Saving…'
             : 'Saved'
           : liveStatus === 'offline'
-            ? 'Offline. Your typing is kept here and will be sent when you are back.'
+            ? signedOut
+              ? 'Not saved: you’re signed out. Your typing is kept here, and saved once you sign in again.'
+              : 'Offline. Your typing is kept here and will be sent when you are back.'
             : liveStatus === 'gone' || status === 'saving' || (liveStatus === 'saving' && slow)
               ? 'Saving…'
               : 'Saved'
