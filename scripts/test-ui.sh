@@ -155,7 +155,7 @@ case "${1:-}" in
     with_volumes "$dir" 'find /engine /data -mindepth 1 -delete && tar -xzf /save/engine.tgz -C /engine && tar -xzf /save/files.tgz -C /data'
     dc up -d
     healthy
-    echo "restored $(basename "$dir")"
+    echo "restored $(basename "$dir"): sessions are the save's, so browsers signed in since are signed out"
     ;;
   saves)
     list_saves
@@ -165,6 +165,7 @@ case "${1:-}" in
     "$0" up
     "$0" seed medium
     "$0" save medium
+    echo "every session went with the old data: browsers signed in to it are signed out"
     ;;
   down)
     settings
