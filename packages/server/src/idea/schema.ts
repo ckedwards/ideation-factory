@@ -155,7 +155,9 @@ export interface IdeaDB {
   draft_moved: { seq: Generated<number>; words: string; by: string; at: number }
   /**
    * Images uploaded into the draft (docs: Image uploads): each at the path the actor chose for it, by
-   * content hash, until the draft is committed (those its text still shows join the version) or discarded
+   * content hash, until the draft is committed (those its text still shows join the version) or discarded.
+   * One of the latest version's that the draft renames or moves is staged too, at its new path with the
+   * same hash: `was` is its path in that version
    */
   draft_images: {
     path: string
@@ -166,6 +168,7 @@ export interface IdeaDB {
     height: number | null
     by: string
     at: number
+    was: string | null
   }
   /**
    * The draft as it was, kept on purpose so a bad edit or a discard can be taken back
@@ -250,7 +253,7 @@ export const IDEA_COLUMNS = {
   draft_authors: ['block', 'by', 'at'],
   draft_file_changes: ['key', 'seq', 'change', 'by', 'at'],
   draft_moved: ['seq', 'words', 'by', 'at'],
-  draft_images: ['path', 'hash', 'bytes', 'type', 'width', 'height', 'by', 'at'],
+  draft_images: ['path', 'hash', 'bytes', 'type', 'width', 'height', 'by', 'at', 'was'],
   draft_restore_points: [
     'seq',
     'version',
@@ -414,7 +417,8 @@ const MIGRATIONS: Migration[] = [
       width INTEGER,
       height INTEGER,
       by TEXT NOT NULL,
-      at INTEGER NOT NULL
+      at INTEGER NOT NULL,
+      was TEXT
     )`,
     `CREATE TABLE draft_restore_points (
       seq INTEGER PRIMARY KEY,

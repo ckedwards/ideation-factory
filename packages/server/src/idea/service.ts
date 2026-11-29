@@ -26,6 +26,8 @@ import {
   type BuiltDraft,
   type DraftEntry,
   DraftChange,
+  DraftChangeSent,
+  draftImagePaths,
   type EditorBlock,
   type MovedWords,
   type Skipped,
@@ -39,9 +41,12 @@ import {
   imagePathFor,
   imagePathProblem,
   imagePaths,
+  imageRenameProblem,
   imagesOf,
   type ImageType,
   isSkipped,
+  renameStaged,
+  type StagedImage,
   type VersionImage,
   type VersionImageEntry,
 } from '@ideaf/core'
@@ -161,8 +166,11 @@ export const IdeaWrite = z.discriminatedUnion('type', [
     suggestions: z.array(z.string()).min(1).max(100),
   }),
   /** Adds a change to the draft, if it applies to the draft as it is. Suggestions go in by `accept`. */
-  /** Several at once: all of them apply, in order, or none does. */
-  z.strictObject({ type: z.literal('draft'), changes: z.array(DraftChange).min(1).max(200) }),
+  /**
+   * Several at once: all of them apply, in order, or none does. An image renamed (rename-image) goes
+   * with them, so a folder's pages and images move as one write.
+   */
+  z.strictObject({ type: z.literal('draft'), changes: z.array(DraftChangeSent).min(1).max(200) }),
   /** Takes a change out of the draft. */
   z.strictObject({ type: z.literal('undraft'), key: z.string().min(1).max(64) }),
   z.strictObject({ type: z.literal('discard') }),
@@ -2511,7 +2519,18 @@ export class IdeaService {
    * refused as outdated. The draft keeps the difference from the latest version, not the history:
    * editing a block again is the same change, and editing it back leaves none.
    */
-  async #draftAdd(request: WriteRequest, changes: DraftChange[]) {
+  async #draftAdd(request: WriteRequest, all: DraftChangeSent[]) {
+    // images renamed aren't changes to the text: they're kept with the draft's images, and only their
+    // link fixes join the draft's changes. `at` is where each of the rest was in what was sent
+    const moves = all.flatMap((c) => (c.kind === 'rename-image' ? [{ was: c.was, path: c.path }] : []))
+    const at: number[] = []
+    const changes: DraftChange[] = []
+    all.forEach((change, i) => {
+      if (change.kind !== 'rename-image') {
+        changes.push(change)
+        at.push(i)
+      }
+    })
     if (changes.some((c) => c.kind === 'suggestion')) {
       refuse('invalid', 'suggestions go into the draft by accepting them')
     }
@@ -2531,9 +2550,10 @@ export class IdeaService {
     const renames = named.flatMap((c) => (c.kind === 'rename-file' ? [{ file: c.file, path: c.path }] : []))
     const own = new Set(named.flatMap((c) => blocksNamed(c)))
     const gone = new Set(named.flatMap((c) => (c.kind === 'delete-file' ? [c.file] : [])))
+    const images = moves.length > 0 ? await this.#renamedImages(request.caller, latest.version, moves) : null
     const fixes =
-      renames.length > 0
-        ? (await this.#core.linkFixes(this.id, derived.built.idea, renames))
+      renames.length > 0 || moves.length > 0
+        ? (await this.#core.linkFixes(this.id, derived.built.idea, renames, moves))
             .filter((f) => !own.has(f.id) && !gone.has(f.file))
             .map((f, i) => ({
               key: `+fix${i}`,
@@ -2555,8 +2575,8 @@ export class IdeaService {
     for (const [i] of changes.entries()) {
       const problem = built.problems[`+${i}`]
       if (problem !== undefined) {
-        const which = changes.length > 1 ? `change ${i + 1} of ${changes.length}: ` : ''
-        refuse('conflict', `outdated: ${which}${problem}`, { problem, change: i })
+        const which = all.length > 1 ? `change ${at[i]! + 1} of ${all.length}: ` : ''
+        refuse('conflict', `outdated: ${which}${problem}`, { problem, change: at[i]! })
       }
     }
     const { fileChanges, keys: fileKeys } = foldFileChanges(
@@ -2572,13 +2592,85 @@ export class IdeaService {
       held: state.held,
       fileChanges,
     })
-    const keys = named.map((change, i) => fileKeys.get(i) ?? changeKey(change, next.after))
-    return this.#keepDraft(request, { ok: true, value: { kind: 'draft', keys } }, next)
+    const textKeys = named.map((change, i) => fileKeys.get(i) ?? changeKey(change, next.after))
+    // an image's key is its path: undoing it renames it back
+    const keys = all.map((c, i) => (c.kind === 'rename-image' ? `image:${c.path}` : textKeys[at.indexOf(i)]!))
+    return this.#keepDraft(
+      request,
+      { ok: true, value: { kind: 'draft', keys } },
+      next,
+      images
+        ? {
+            also: async (tx) => {
+              await tx.deleteFrom('draft_images').execute()
+              for (const image of images) {
+                await tx.insertInto('draft_images').values(image).execute()
+              }
+            },
+          }
+        : {},
+    )
+  }
+
+  /**
+   * The draft's staged images once these are renamed or moved, in order, or refused: no image there
+   * (one that wasn't uploaded has nothing to move), a path that's no image's, or one that's taken.
+   */
+  async #renamedImages(
+    caller: Caller,
+    version: number,
+    moves: Array<{ was: string; path: string }>,
+  ): Promise<Array<IdeaDB['draft_images']>> {
+    const rows = await this.#db.selectFrom('draft_images').selectAll().orderBy('path').execute()
+    const before = await this.#versionImages(version)
+    const stored = before.filter((i): i is VersionImage => !isSkipped(i))
+    let staged: StagedImage[] = rows.map((r) => ({
+      path: r.path,
+      hash: r.hash,
+      bytes: r.bytes,
+      type: r.type as ImageType,
+      width: r.width,
+      height: r.height,
+      was: r.was,
+    }))
+    for (const move of moves) {
+      const problem = imageRenameProblem(move.was, move.path, draftImagePaths(staged, before))
+      if (problem) {
+        refuse(problem.startsWith('There’s already') ? 'exists' : 'invalid', `${move.path}: ${problem}`)
+      }
+      const next = renameStaged(staged, stored, move)
+      if (!next) {
+        const skipped = before.some((i) => i.path === move.was && isSkipped(i))
+        refuse(
+          'not_found',
+          skipped
+            ? `${move.was} wasn’t uploaded, so there’s nothing to rename`
+            : `the draft has no image at ${move.was}`,
+        )
+      }
+      staged = next!
+    }
+    // who staged each, and when: kept for one that only moved, the caller's for one staged by this
+    const by = JSON.stringify(caller)
+    const now = this.#now()
+    return staged.map((image) => {
+      const kept = rows.find((r) => r.hash === image.hash && (r.path === image.path || r.was === image.was))
+      return { ...image, by: kept?.by ?? by, at: kept?.at ?? now }
+    })
   }
 
   async #undraft(request: WriteRequest, key: string) {
     await this.#requireMeta()
     const { latest, state, derived } = await this.#draftNow(request.caller)
+    // an image renamed: undone by renaming it back, its links with it
+    if (key.startsWith('image:')) {
+      const path = key.slice('image:'.length)
+      const row = await this.#db.selectFrom('draft_images').select('was').where('path', '=', path).executeTakeFirst()
+      if (!row?.was) {
+        refuse('not_found', `no change ${key} in the draft`)
+      }
+      return this.#draftAdd(request, [{ kind: 'rename-image', path: row!.was!, was: path }])
+    }
     const entry = derived.entries.find((e) => e.key === key)
     if (!entry) {
       refuse('not_found', `no change ${key} in the draft`)
@@ -2808,7 +2900,10 @@ export class IdeaService {
       }
     }
     const { path, reused } = chosen
-    const sizes = new Map([...previous, ...staged].map((i) => [i.path, i.bytes]))
+    // one the draft renamed is staged at its new path and still the version's at its old: counted once
+    const kept = await this.#db.selectFrom('draft_images').select(['path', 'was']).execute()
+    const away = new Set(kept.flatMap((r) => (r.was ? [r.was] : [])))
+    const sizes = new Map([...previous.filter((i) => !away.has(i.path)), ...staged].map((i) => [i.path, i.bytes]))
     sizes.set(path, write.bytes)
     const total = [...sizes.values()].reduce((a, b) => a + b, 0)
     if (total > this.#limits.maxIdeaImageBytes) {
@@ -2821,7 +2916,7 @@ export class IdeaService {
     const events: IdeaEvent[] = [{ name: 'draft', payload: { by: request.caller } }]
     await this.#transaction(async (tx) => {
       if (!reused) {
-        // a path given again with other bytes: the new picture in its place
+        // a path given again with other bytes: the new picture in its place, renamed as that one was
         await tx.deleteFrom('draft_images').where('path', '=', path).execute()
         await tx
           .insertInto('draft_images')
@@ -2834,6 +2929,7 @@ export class IdeaService {
             height: write.height,
             by: JSON.stringify(request.caller),
             at: this.#now(),
+            was: kept.find((r) => r.path === path)?.was ?? null,
           })
           .execute()
       }
@@ -3717,10 +3813,19 @@ export class IdeaService {
   async imageList(which: number | undefined | 'draft') {
     if (which === 'draft') {
       const meta = await this.#requireMeta()
+      const rows = await this.#db.selectFrom('draft_images').select(['path', 'was']).execute()
+      const wasOf = new Map(rows.flatMap((r) => (r.was ? [[r.path, r.was] as const] : [])))
       const staged = await this.#stagedImages()
       const there = new Set(staged.map((i) => i.path))
       const latest = (await this.#versionImages(meta.latest)).filter((i) => !there.has(i.path))
-      return { version: meta.latest, images: [...staged.map((i) => ({ ...i, staged: true })), ...latest] }
+      return {
+        version: meta.latest,
+        images: [
+          // one the draft renamed says where it was: the latest version's image there is the same one
+          ...staged.map((i) => ({ ...i, staged: true, ...(wasOf.has(i.path) ? { was: wasOf.get(i.path)! } : {}) })),
+          ...latest,
+        ],
+      }
     }
     const version = await this.#versionNumber(which)
     return { version, images: await this.#versionImages(version) }
