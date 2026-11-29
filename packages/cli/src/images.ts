@@ -10,6 +10,8 @@
 import { ApiError, readUploadResponse, uploadImagePath } from '@ideaf/api'
 import { checkImage, contentHash, imagePaths } from '@ideaf/core'
 import { CliError, type Context, EXIT } from './context.ts'
+import { rename } from 'node:fs/promises'
+import { join } from 'node:path'
 import { readBytes, removeFile, writeBytes } from './workspace.ts'
 
 /** An image the Markdown here refers to: its bytes and their hash, or why it can't be sent. */
@@ -170,7 +172,13 @@ export async function pullImages(
       changes.push({ path: old, change: 'kept' })
       continue
     }
-    await removeFile(ctx.ws, old)
+    if (old.toLowerCase() === to.toLowerCase()) {
+      // only its case changed: on a disk that ignores case (macOS, Windows) they're the same file, and
+      // removing the old would remove the image; renaming it is right on every disk
+      await rename(join(ctx.ws.root, old), join(ctx.ws.root, to))
+    } else {
+      await removeFile(ctx.ws, old)
+    }
     changes.push({ path: to, change: 'moved', from: old })
   }
   return { images, changes }
