@@ -3,7 +3,7 @@
 // an image's address in a file's Markdown shows: the picture, why it wasn't uploaded, or another site's.
 import { queryOptions } from '@tanstack/react-query'
 import { ApiError, readUploadResponse, uploadImagePath } from '@ideaf/api'
-import { imageTarget } from '@ideaf/core'
+import { imageTarget, withoutLocation } from '@ideaf/core'
 import type { ImageMedia } from '@ideaf/ui'
 import { api } from '../../../../../api.ts'
 import { accessToken } from '../../../../../session.ts'
@@ -62,8 +62,9 @@ export function imageResolver(filePath: string, images: IdeaImages | undefined):
 
 /**
  * Uploads an image for a page of the draft, as the editor asks (docs: Image uploads, While it uploads):
- * its bytes as they are, with progress, as the person signed in. A refusal about the file (its size,
- * its type) is the file's, said as the server says it; anything else is the connection's.
+ * its bytes, with where a photo was taken cut out of them (choice 5A), with progress, as the person
+ * signed in. A refusal about the file (its size, its type) is the file's, said as the server says it;
+ * anything else is the connection's.
  */
 export function uploadImage(
   idea: string,
@@ -71,8 +72,8 @@ export function uploadImage(
   file: File,
   how: { name: string | null; progress: (fraction: number) => void; signal: AbortSignal },
 ): Promise<{ link: string }> {
-  return accessToken().then(
-    (token) =>
+  return Promise.all([accessToken(), file.arrayBuffer()]).then(
+    ([token, bytes]) =>
       new Promise((resolve, reject) => {
         const xhr = new XMLHttpRequest()
         xhr.open('POST', uploadImagePath({ idea, page, name: how.name ?? undefined }))
@@ -93,7 +94,7 @@ export function uploadImage(
           )
         }
         how.signal.addEventListener('abort', () => xhr.abort())
-        xhr.send(file)
+        xhr.send(new Blob([withoutLocation(new Uint8Array(bytes)) as Uint8Array<ArrayBuffer>], { type: file.type }))
       }),
   )
 }
