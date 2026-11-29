@@ -5,7 +5,7 @@
 // takes seconds, and once: run scripts/test-ui.sh wipe and up to start again.
 //
 //   scripts/test-ui.sh seed [medium]
-import { ApiError, createApiClient, type ApiClient } from '@ideaf/api'
+import { ApiError, createApiClient, type ApiClient, readUploadResponse, uploadImagePath } from '@ideaf/api'
 import { parseMarkdown } from '@ideaf/core'
 import * as small from './test-ui-data.ts'
 import type { Discussion, IdeaSeed } from './test-ui-data.ts'
@@ -20,6 +20,8 @@ interface Person {
   handle: string
   id: string
   api: ApiClient
+  /** Sends an image's bytes as they upload one (images aren't JSON), as this person. */
+  upload: (path: string, bytes: Uint8Array<ArrayBuffer>) => Promise<{ path: string; hash: string }>
 }
 
 /** Everyone, by their handle in the data (the site admin's own handle may differ, if they signed in first). */
@@ -107,23 +109,32 @@ async function signIn(i: number): Promise<void> {
     .map((c) => c.split(';')[0])
     .join('; ')
   let jwt: { token: string; until: number } | null = null
+  // the session's short-lived token, as the web app gets it
+  const token = async () => {
+    if (!jwt || jwt.until < Date.now()) {
+      const response = await fetch(`${APP}/api/auth/token`, { headers: { cookie, 'x-forwarded-for': ip } })
+      jwt = { token: ((await response.json()) as { token: string }).token, until: Date.now() + 10 * 60_000 }
+    }
+    return jwt.token
+  }
   const api = createApiClient({
     baseUrl: APP,
-    // the session's short-lived token, as the web app gets it
-    token: async () => {
-      if (!jwt || jwt.until < Date.now()) {
-        const response = await fetch(`${APP}/api/auth/token`, { headers: { cookie, 'x-forwarded-for': ip } })
-        jwt = { token: ((await response.json()) as { token: string }).token, until: Date.now() + 10 * 60_000 }
-      }
-      return jwt.token
-    },
+    token,
     fetch: (request) => {
       request.headers.set('x-forwarded-for', ip)
       return fetch(request)
     },
   })
   const me = await api.me({})
-  everyone.set(seed.handle, { handle: me.handle, id: me.id, api })
+  const upload = async (path: string, bytes: Uint8Array<ArrayBuffer>) => {
+    const response = await fetch(`${APP}${path}`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${await token()}`, 'x-forwarded-for': ip },
+      body: new Blob([bytes]),
+    })
+    return readUploadResponse(response)
+  }
+  everyone.set(seed.handle, { handle: me.handle, id: me.id, api, upload })
 }
 
 /** Runs `work` on each item, a few at a time. */
@@ -210,9 +221,25 @@ async function createIdea(seed: IdeaSeed): Promise<string> {
   return created.idea
 }
 
-/** The rest of an idea made: its sharing, reviewers, discussion, versions, reviews and end. */
+/** An image of the seed's, by its file in scripts/test-ui-images/. */
+const imageBytes = async (file: string) =>
+  new Uint8Array(await Bun.file(new URL(`./test-ui-images/${file}`, import.meta.url)).arrayBuffer())
+
+/** Images as a version of their own: each uploaded (stored), then named in a sync, as `ideaf sync` does. */
+async function syncImages(by: Person, idea: string, images: Record<string, string>) {
+  const named = []
+  for (const [path, file] of Object.entries(images)) {
+    named.push(await by.upload(uploadImagePath({ idea, path, store: true }), await imageBytes(file)))
+  }
+  await by.api.sync({ idea, files: [], images: named.map(({ path, hash }) => ({ path, hash })) })
+}
+
+/** The rest of an idea made: its images, sharing, reviewers, discussion, versions, reviews and end. */
 async function fillIdea(seed: IdeaSeed, idea: string) {
   const author = who(seed.by)
+  if (seed.images) {
+    await syncImages(author, idea, seed.images)
+  }
   for (const share of seed.share ?? []) {
     await author.api.setAccess({
       idea,
@@ -305,12 +332,21 @@ async function fillIdea(seed: IdeaSeed, idea: string) {
       })
       await by.api.edit({ idea, batch: { base: now.version, steps } })
     }
+    if (version.images) {
+      await syncImages(by, idea, version.images)
+    }
   }
 
   // left in the draft: each change its own (a folder's renames together), as someone would make them
   if (seed.draft) {
     const by = seed.draft.by ? who(seed.draft.by) : author
     for (const change of seed.draft.changes) {
+      if ('image' in change) {
+        // staged at its own path, as a sync into the draft does
+        const [path, file] = change.image
+        await by.upload(uploadImagePath({ idea, path }), await imageBytes(file))
+        continue
+      }
       const draft = await by.api.getDraft({ idea })
       const id = (path: string) => {
         const file = draft.files.find((f) => f.path === path)

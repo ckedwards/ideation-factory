@@ -400,10 +400,15 @@ ${pick(RISKS)}
     }
   }
 
-  // the Files team: hand-written ideas for files in the browser, with folders the generated ones don't have
+  // the Files team: test ideas for files in the browser, with folders the generated ones don't have
   const files = filesTeam(some(handles, 8), small.people[0]!.handle)
   teams.push(files.team)
   ideas.push(...files.ideas)
+
+  // the Images team: test ideas for images, each saying what it tests
+  const pictures = imagesTeam(some(handles, 8), small.people[0]!.handle)
+  teams.push(pictures.team)
+  ideas.push(...pictures.ideas)
 
   // a few asking to join a team or group they're not in
   const joinRequests = some(handles, 6).flatMap((by, i) => {
@@ -425,16 +430,16 @@ ${pick(RISKS)}
 
 /**
  * The Files team: ideas laid out in folders, as ideas pushed from a repository are, to try files in the
- * browser on (docs: Files in the browser). One pushed from a repository, sparse and deep; one long, of
- * 60 files; one with a draft that makes, moves, deletes and renames files and a folder; and one whose
- * later versions renamed and removed files, so its older versions have some to restore.
+ * browser on (docs: Files in the browser). Each says what it's for: a repository's docs, sparse and deep;
+ * a long one of 60 files; one with a draft that makes, moves, deletes and renames files and a folder; and
+ * one whose later versions renamed and removed files, so its older versions have some to restore.
  */
 function filesTeam(people: string[], siteAdmin: string): { team: TeamSeed; ideas: IdeaSeed[] } {
   const [admin, second, third, ...rest] = people
   const team: TeamSeed = {
     handle: 'files',
     name: 'Files',
-    description: 'Ideas in folders, pushed from repositories: the Files tree, made, renamed and deleted.',
+    description: 'Test ideas for the Files tree: folders, and files made, renamed and deleted.',
     admin: admin!,
     members: Object.fromEntries([
       [second!, 'maintainer'],
@@ -449,46 +454,45 @@ function filesTeam(people: string[], siteAdmin: string): { team: TeamSeed; ideas
   const repository: IdeaSeed = {
     by: admin!,
     team: 'files',
-    title: 'Sync engine docs',
-    description: 'The sync engine’s docs, pushed from its repository: deep folders with little in them.',
+    title: 'Files: deep, sparse folders',
+    description: 'Folders holding one folder each share a row; links cross folders; comments on deep files.',
     files: {
-      'README.md': `# Sync engine
+      'README.md': `# Deep, sparse folders
 
-How the sync engine stores changes and sends them on. Start with [storage](packages/server/docs/storage.md), then [sync](packages/server/docs/sync.md).
+What to try here:
 
-The decisions behind it are in [the ADRs](docs/adr/0001-use-rivet.md).
+- **Chains of folders share a row.** \`packages/server/docs\` holds nothing but a folder at each level, so the tree shows it as one row, as VS Code's Explorer does.
+- **Links across folders.** [storage](packages/server/docs/storage.md) and [sync](packages/server/docs/sync.md) link to each other and to [routing](packages/web/docs/routing.md) in another chain; rename one in the draft and the links to it are fixed.
+- **Comments in deep files** show as counts on their rows, and on a closed folder above them.
+- **A folder of numbered files**, [the ADRs](docs/adr/0001-first.md), sorts 1, 2, …, 10, not 1, 10, 2.
 `,
       'packages/server/docs/storage.md': `# Storage
 
-Each idea is an actor with its own SQLite database. Versions are kept whole; [sync](sync.md) sends the steps between them.
-
-## Snapshots
-
-A snapshot is taken every 200 steps.
+A file three folders deep, in a chain that shares one row. It links to [sync](sync.md), beside it, and has a comment on its text.
 `,
       'packages/server/docs/sync.md': `# Sync
 
-Clients send steps on the count they have. A client that's behind takes what it missed first.
-
-See [storage](storage.md) for where steps are kept, and [routing](../../web/docs/routing.md) for how a page finds its idea.
+Links back to [storage](storage.md), and up and across to [routing](../../web/docs/routing.md), in the other chain.
 `,
       'packages/web/docs/routing.md': `# Routing
 
-A page's address names its idea by team and number: \`/mobile/idea/9\`.
+The other chain: packages/web/docs. Renaming packages/web moves this file and fixes the link from sync.md.
 `,
-      'docs/adr/0001-use-rivet.md': `# 1. Use Rivet actors
+      'docs/adr/0001-first.md': `# 1. The first record
 
-We keep each idea in an actor, so its writes are in order without locks. [ADR 2](0002-use-bun.md) follows from it.
+Links to [record 2](0002-second.md).
 `,
-      'docs/adr/0002-use-bun.md': `# 2. Use Bun
+      'docs/adr/0002-second.md': `# 2. The second record
+`,
+      'docs/adr/0010-tenth.md': `# 10. The tenth record
 
-One runtime for the server, the cli and the tests.
+Sorted after 2, not before it.
 `,
     },
     discussion: [
-      { by: second!, file: 'packages/server/docs/sync.md', on: 'A client that', body: 'Behind by how much, at most?' },
-      { by: third!, file: 'docs/adr/0002-use-bun.md', body: 'Worth saying what we gave up.' },
-      { by: second!, file: 'docs/adr/0001-use-rivet.md', on: 'without locks', body: 'And what if the actor moves?' },
+      { by: second!, file: 'packages/server/docs/sync.md', on: 'Links back', body: 'A comment three folders deep.' },
+      { by: third!, file: 'docs/adr/0002-second.md', body: 'A comment on a whole file, in a folder.' },
+      { by: second!, file: 'packages/server/docs/storage.md', on: 'three folders deep', body: 'Another, on storage.' },
     ],
   }
 
@@ -511,24 +515,31 @@ One runtime for the server, the cli and the tests.
   const handbook: IdeaSeed = {
     by: second!,
     team: 'files',
-    title: 'Support handbook',
-    description: 'Every area support answers questions about: sixty pages in twelve folders.',
+    title: 'Files: sixty pages in twelve folders',
+    description: 'A long tree: closing and opening folders, scrolling, and the focus view’s list of pages.',
     files: Object.fromEntries([
       [
         'README.md',
-        `# Support handbook\n\nOne folder per area. Start with each area's [overview](accounts/overview.md).\n`,
+        `# Sixty pages in twelve folders
+
+What to try here: closing folders (they stay closed when you come back), the folder holding the file you're reading always open, scrolling a long tree, and the focus view's list of sixty pages. Start with [accounts](accounts/overview.md).
+`,
       ],
       ...areas.flatMap((area) =>
         pages.map((page) => [
           `${area}/${page}.md`,
-          `# ${area[0]!.toUpperCase()}${area.slice(1)}: ${page.replace(/-/g, ' ')}\n\nWhat support says about ${area}, and when to hand it on.\n`,
+          `# ${area}/${page}\n\nPage ${pages.indexOf(page) + 1} of five in the ${area} folder, one of twelve.\n`,
         ]),
       ),
     ]),
     discussion: [
-      { by: third!, file: 'billing/known-problems.md', body: 'The refund delay belongs here too.' },
-      { by: admin!, file: 'security/escalation.md', body: 'Who’s on call for this now?' },
-      { by: third!, file: 'mobile/overview.md', body: 'Out of date since the last release.' },
+      {
+        by: third!,
+        file: 'billing/known-problems.md',
+        body: 'A comment in a folder you might close: its count shows on the folder.',
+      },
+      { by: admin!, file: 'security/escalation.md', body: 'Another, further down the tree.' },
+      { by: third!, file: 'mobile/overview.md', body: 'And one more.' },
     ],
   }
 
@@ -536,38 +547,47 @@ One runtime for the server, the cli and the tests.
   const research: IdeaSeed = {
     by: admin!,
     team: 'files',
-    title: 'Offline mode research',
-    description: 'What we learned about working offline, with a draft that reorganizes it.',
+    title: 'Files: a draft that makes, moves and deletes files',
+    description: 'Its draft makes a file, moves one, deletes one, renames a folder and edits text: open the draft.',
     files: {
-      'offline.md': `# Offline mode
+      'start-here.md': `# A draft that makes, moves and deletes files
 
-See [the interviews](research/interviews.md), [what competitors do](research/competitors.md) and [the sync states](notes/sync-states.md).
+Open the draft to see what it does; until then the tree is version 1's. In the draft:
+
+- [interviews](research/interviews.md) and [competitors](research/competitors.md): their folder, research, is renamed to findings, so the commit lists it as one row. Interviews is edited too, so it's amber.
+- [sync states](notes/sync-states.md) is moved to decisions/: the links to it, here, are fixed, and the commit shows it as Moved.
+- notes/standup.md is deleted: struck through, with notes, now empty.
+- findings/costs.md is made: green.
+
+Commit to see all of it listed, or Discard.
 `,
       'research/interviews.md': `# Interviews
 
-Five field technicians. All of them lose signal in basements, and two kept paper notes to type up later.
+Edited in the draft.
 `,
       'research/competitors.md': `# Competitors
 
-Two apps queue changes offline; neither says when a change failed to send.
+Renamed with its folder, research to findings; its text is the same.
 `,
       'notes/sync-states.md': `# Sync states
 
-Offline, then syncing, then done. Back to [offline mode](../offline.md).
+Moved to decisions/ in the draft. Its link back to [the start](../start-here.md) is fixed as it moves.
 `,
       'notes/standup.md': `# Standup notes
 
-Nothing here that isn't in the other files.
+Deleted in the draft.
 `,
     },
-    discussion: [{ by: second!, file: 'notes/sync-states.md', body: 'Does "done" mean the server has it?' }],
+    discussion: [
+      { by: second!, file: 'notes/sync-states.md', body: 'A comment on a file the draft moves: it goes with it.' },
+    ],
     draft: {
       changes: [
-        { add: ['research/costs.md', '# Costs\n\nAbout a pound a month per device, for storage.\n'] },
+        { add: ['research/costs.md', '# Costs\n\nMade in the draft.\n'] },
         { rename: ['notes/sync-states.md', 'decisions/sync-states.md'] },
         { remove: 'notes/standup.md' },
         { renameFolder: ['research', 'findings'] },
-        { edit: ['Five field technicians.', 'Five field technicians, in three cities.'] },
+        { edit: ['Edited in the draft.', 'Edited in the draft: this line changed.'] },
       ],
     },
   }
@@ -576,28 +596,212 @@ Nothing here that isn't in the other files.
   const pricing: IdeaSeed = {
     by: third!,
     team: 'files',
-    title: 'Pricing page rewrite',
-    description: 'The pricing page’s words, over three versions that moved its files around.',
+    title: 'Files: renamed and removed in later versions',
+    description:
+      'Four versions that move files: older ones have files to restore, and old addresses still find theirs.',
     files: {
-      'plan.md': `# Pricing page rewrite
+      'plan.md': `# Renamed and removed in later versions
 
-The words are in [the copy](copy.md); [the old FAQ](old-faq.md) goes.
+What to try here: v1 has copy.md and old-faq.md. v2 moves copy.md to copy/headline.md and removes old-faq.md; v3 adds copy/plans.md; v4 renames the copy folder to website-copy.
+
+- Open v1's old-faq.md: Restore this file brings it back into the draft.
+- An address with v1's path, copy.md, still finds the file where it is now.
+- Compare v1 with v4 to see the moves.
+
+The words are in [the copy](copy.md).
 `,
       'copy.md': `# Copy
 
-Simple pricing for teams of any size.
+Moved to copy/headline.md in v2, then website-copy/headline.md in v4.
 `,
       'old-faq.md': `# Old FAQ
 
-Questions nobody asks any more.
+Removed in v2: restore it from v1.
 `,
     },
     versions: [
       { changes: [], files: [{ rename: ['copy.md', 'copy/headline.md'] }, { remove: 'old-faq.md' }] },
-      { changes: [], files: [{ add: ['copy/plans.md', '# Plans\n\nFree, Team and Business.\n'] }] },
+      { changes: [], files: [{ add: ['copy/plans.md', '# Plans\n\nAdded in v3.\n'] }] },
       { changes: [], files: [{ renameFolder: ['copy', 'website-copy'] }] },
     ],
   }
 
   return { team, ideas: [repository, handbook, research, pricing] }
+}
+
+/**
+ * The Images team: test ideas for images (docs: Image uploads), each saying what it's for. Every kind
+ * an idea takes, and each way one isn't shown; an image changed and then removed across versions; a
+ * draft that adds, leaves out and unlinks images; a folder of images only; and sizes that test the
+ * column (very wide, very tall, tiny).
+ */
+function imagesTeam(people: string[], siteAdmin: string): { team: TeamSeed; ideas: IdeaSeed[] } {
+  const [admin, second, third, ...rest] = people
+  const team: TeamSeed = {
+    handle: 'images',
+    name: 'Images',
+    description: 'Test ideas for images: each kind, versions, the draft, folders and sizes.',
+    admin: admin!,
+    members: Object.fromEntries([
+      [second!, 'maintainer'],
+      [third!, 'member'],
+      ...rest.map((h) => [h, 'member'] as const),
+      [siteAdmin, 'maintainer'],
+    ]),
+    requirements: { approvals: 0, resolved: false },
+  }
+
+  const kinds: IdeaSeed = {
+    by: admin!,
+    team: 'images',
+    title: 'Images: each kind, and each way one isn’t shown',
+    description: 'PNG, JPEG, GIF, WebP and SVG; one never uploaded; another site’s; one up a folder; one by reference.',
+    files: {
+      'docs/gallery.md': `# Each kind, and each way one isn't shown
+
+Each image here shows something different. The page holds each one's space before it loads, and its caption names the file and its size.
+
+A PNG:
+
+![Three states, left to right](images/flow.png)
+
+A JPEG:
+
+![A photo-like gradient](images/photo.jpg)
+
+A GIF and a WebP:
+
+![A GIF badge](images/badge.gif)
+
+![A WebP card](images/card.webp)
+
+An SVG, up a folder (\`../shared/logo.svg\`): stored as it is, shown only as an image:
+
+![The logo](../shared/logo.svg)
+
+An SVG with a script in it: shown as an image, the script never runs, and opened on its own its address forbids it:
+
+![An SVG with a script](images/scripted.svg)
+
+By reference (\`![…][flow]\` and a definition at the bottom):
+
+![The flow again][flow]
+
+Never uploaded: shows why, in its place:
+
+![A chart nobody uploaded](images/missing-chart.png)
+
+From another site: shown only after a click, so that site can't see who reads this:
+
+![Another site's image](https://upload.wikimedia.org/wikipedia/commons/4/47/PNG_transparency_demonstration_1.png)
+
+[flow]: images/flow.png
+`,
+    },
+    images: {
+      'docs/images/flow.png': 'flow.png',
+      'docs/images/photo.jpg': 'photo.jpg',
+      'docs/images/badge.gif': 'badge.gif',
+      'docs/images/card.webp': 'card.webp',
+      'docs/images/scripted.svg': 'scripted.svg',
+      'shared/logo.svg': 'logo.svg',
+    },
+    discussion: [
+      {
+        by: second!,
+        file: 'docs/gallery.md',
+        on: 'Never uploaded',
+        body: 'A comment beside an image that isn’t there.',
+      },
+    ],
+  }
+
+  const versions: IdeaSeed = {
+    by: second!,
+    team: 'images',
+    title: 'Images: changed, then removed, across versions',
+    description: 'v2 has a chart, v3 a new picture at the same path (Image changed), v4 no link to it at all.',
+    files: {
+      'report.md': `# Changed, then removed, across versions
+
+What to try here: compare v2 with v3 to see "Image changed", the two side by side; compare v3 with v4 to see it taken out. v4 has no chart in the tree, but v3 still shows it.
+
+The quarter's chart:
+
+![This quarter](images/chart.png)
+`,
+    },
+    images: { 'images/chart.png': 'chart-v1.png' },
+    versions: [
+      { changes: [], images: { 'images/chart.png': 'chart-v2.png' } },
+      { changes: [['![This quarter](images/chart.png)', 'The chart was taken out in v4.']] },
+    ],
+  }
+
+  const draft: IdeaSeed = {
+    by: admin!,
+    team: 'images',
+    title: 'Images: in the draft',
+    description: 'Its draft adds an image, uploads one it never links, and unlinks another: open the draft.',
+    files: {
+      'page.md': `# In the draft
+
+Open the draft. In it:
+
+- **A new image**, images/new.png, linked below: green in the tree, shown in Preview as added, and in the commit dialog.
+- **One uploaded and never linked**, images/unused.png: not in the tree, and committing leaves it out.
+- **The link to images/old.png taken out**: struck through in the tree, as committing leaves it out of the version; the version before keeps it.
+
+Until the draft's opened, the tree and the page are version 2's.
+
+![The old picture](images/old.png)
+`,
+    },
+    images: { 'images/old.png': 'chart-v1.png' },
+    draft: {
+      changes: [
+        { image: ['images/new.png', 'new.png'] },
+        { image: ['images/unused.png', 'unused.png'] },
+        { edit: ['![The old picture](images/old.png)', '![The new picture](images/new.png)'] },
+      ],
+    },
+  }
+
+  const folder: IdeaSeed = {
+    by: third!,
+    team: 'images',
+    title: 'Images: a folder of images only',
+    description: 'Six screenshots in a folder with nothing else in it: rows in the tree, and opening one.',
+    files: {
+      'tour.md': `# A folder of images only
+
+What to try here: screens/ holds images and nothing else, so it has no ⋯ in the tree. Open a screen from the tree: the picture, its size in bytes and pixels, and the pages that show it, this one.
+
+${[1, 2, 3, 4, 5].map((i) => `![Screen ${i}](screens/screen-${i}.png)`).join('\n\n')}
+`,
+    },
+    images: Object.fromEntries([1, 2, 3, 4, 5].map((i) => [`screens/screen-${i}.png`, `screen-${i}.png`])),
+  }
+
+  const sizes: IdeaSeed = {
+    by: second!,
+    team: 'images',
+    title: 'Images: very wide, very tall, and tiny',
+    description: 'A 2400-pixel panorama, a 1400-pixel-tall strip and a 16-pixel icon: the column and held space.',
+    files: {
+      'sizes.md': `# Very wide, very tall, and tiny
+
+What to try here: the panorama is never wider than the column; the tall one keeps its proportions; the icon stays its own size, not stretched. Each holds its space before it loads, so the text below doesn't jump: reload with a slow connection.
+
+![A panorama, 2400 by 260](images/wide.png)
+
+![A tall strip, 260 by 1400](images/tall.png)
+
+A 16-pixel icon, inline: ![icon](images/icon.png) in the middle of a sentence.
+`,
+    },
+    images: { 'images/wide.png': 'wide.png', 'images/tall.png': 'tall.png', 'images/icon.png': 'icon.png' },
+  }
+
+  return { team, ideas: [kinds, versions, draft, folder, sizes] }
 }

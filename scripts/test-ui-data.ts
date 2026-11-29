@@ -192,6 +192,11 @@ export interface IdeaSeed {
   description?: string
   /** Its files, by path: the first is where comments go unless they name another. */
   files: Record<string, string>
+  /**
+   * Images, by path, each a file in scripts/test-ui-images/: uploaded once it's made, as its next version,
+   * as `ideaf start` does (an idea can't take images before it exists).
+   */
+  images?: Record<string, string>
   /** Sent for review when it's made; a draft otherwise. */
   review?: boolean
   /** Who else has access: @person or group:handle (view unless edit), or everyone. */
@@ -204,9 +209,21 @@ export interface IdeaSeed {
    * `by` names someone else who can edit it. Files renamed, removed or added make a version of their
    * own, after the text's (the server fixes links to a renamed file, as it does for anyone).
    */
-  versions?: Array<{ by?: string; changes: Array<[string, string]>; files?: FileSeed[] }>
-  /** Left in its draft, not committed, by its author unless `by` says: files made, renamed and deleted, text edited. */
-  draft?: { by?: string; changes: Array<FileSeed | { edit: [string, string] }> }
+  versions?: Array<{
+    by?: string
+    changes: Array<[string, string]>
+    files?: FileSeed[]
+    /** Images uploaded with it (new, or new pictures at a path it had): a version of their own, after the rest. */
+    images?: Record<string, string>
+  }>
+  /**
+   * Left in its draft, not committed, by its author unless `by` says: files made, renamed and deleted, text
+   * edited, and images staged at a path (a file in scripts/test-ui-images/), as a sync into the draft does.
+   */
+  draft?: {
+    by?: string
+    changes: Array<FileSeed | { edit: [string, string] } | { image: [path: string, file: string] }>
+  }
   reviews?: Array<{ by: string; verdict: Verdict; body?: string }>
   /** Where it ends up. */
   ends?: { status: 'changes-in-progress'; note: string } | { close: 'accepted' | 'rejected'; note?: string }
