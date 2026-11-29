@@ -1,6 +1,6 @@
 /// <reference types="bun" />
 // Signed out while a page is open, and signed in again (session.ts): what this tab finds and says.
-import { beforeAll, expect, test } from 'bun:test'
+import { afterAll, beforeAll, expect, test } from 'bun:test'
 
 // a browser's window and document, as far as session.ts uses them; the token endpoint answers `answer`
 let answer: 'session' | 'none' = 'session'
@@ -11,6 +11,8 @@ const signedInEvents: number[] = []
 win.addEventListener('ideaf:signed-in', () => signedInEvents.push(Date.now()))
 const tokenFor = (seconds: number) => `h.${btoa(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + seconds }))}.s`
 
+// the globals are put back afterwards: every package's tests run in one process, and the rest use the real fetch
+const real = { window: Reflect.get(globalThis, 'window'), document: Reflect.get(globalThis, 'document'), fetch }
 let session: typeof import('./session.ts')
 beforeAll(async () => {
   Object.assign(globalThis, {
@@ -24,6 +26,15 @@ beforeAll(async () => {
     },
   })
   session = await import('./session.ts')
+})
+afterAll(() => {
+  for (const [name, value] of Object.entries(real)) {
+    if (value === undefined) {
+      Reflect.deleteProperty(globalThis, name)
+    } else {
+      Reflect.set(globalThis, name, value)
+    }
+  }
 })
 
 const settled = () => new Promise((resolve) => setTimeout(resolve, 0))
