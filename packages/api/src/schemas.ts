@@ -456,6 +456,11 @@ export const Draft = z.object({
       problem: z.string().nullable(),
     }),
   ),
+  /**
+   * The images it renames or moves (rename-image), beside its changes: each one's path now and in the
+   * latest version, who renamed it and when, and its key, which undo_draft_change takes to rename it back.
+   */
+  renamedImages: z.array(z.object({ key: z.string(), path: z.string(), was: z.string(), by: Caller, at: z.number() })),
   files: z.array(
     z.object({
       file: z.string(),
