@@ -118,6 +118,11 @@
   color: var(--ink-3);
   text-decoration: line-through;
 }
+/* an image the repository has that wasn't uploaded: there, but not here */
+.file-tree-row.is-not-uploaded .file-tree-name,
+.file-tree-row.is-not-uploaded .icon {
+  color: var(--ink-3);
+}
 .file-tree-comments {
   flex: none;
   padding: 0 var(--space-1);
