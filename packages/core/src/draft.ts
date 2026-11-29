@@ -66,6 +66,19 @@ export const DraftChange = z.discriminatedUnion('kind', [
 ])
 export type DraftChange = z.infer<typeof DraftChange>
 
+/**
+ * An image renamed or moved in the draft: its new path; `was`, its path as the change was made
+ * against. Sent with the draft's changes, so a folder's pages and images move as one and their links
+ * are fixed together, but not one of them: an image has no text, so it isn't in the idea a draft is
+ * built on. The draft's images keep it (images.ts, renameStaged), and its link fixes are edits.
+ */
+export const ImageRename = z.strictObject({ kind: z.literal('rename-image'), path: Path, was: Path })
+export type ImageRename = z.infer<typeof ImageRename>
+
+/** What's sent to change the draft: a change to its text or files, or an image renamed. */
+export const DraftChangeSent = z.discriminatedUnion('kind', [...DraftChange.options, ImageRename])
+export type DraftChangeSent = z.infer<typeof DraftChangeSent>
+
 export interface DraftEntry {
   key: string
   change: DraftChange

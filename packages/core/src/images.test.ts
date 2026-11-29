@@ -2,12 +2,16 @@
 import { describe, expect, test } from 'bun:test'
 import {
   checkImage,
+  draftImagePaths,
   imageBytes,
   imagePathFor,
   imagePathProblem,
+  imageRenameProblem,
   imagesOf,
   imageTypeOfPath,
   readImage,
+  renameStaged,
+  type StagedImage,
   type VersionImage,
 } from './images.ts'
 import { imagePaths } from './links.ts'
@@ -178,5 +182,78 @@ describe('a version’s images', () => {
     )
     expect(images).toContainEqual({ path: 'images/c.png', reason: 'too big' })
     expect(imageBytes(images)).toBe(5)
+  })
+})
+
+describe('an image renamed in the draft', () => {
+  const image = (path: string, hash: string): VersionImage => ({
+    path,
+    hash,
+    bytes: 10,
+    type: 'image/png',
+    width: 1,
+    height: 1,
+  })
+  const staged = (path: string, hash: string, was: string | null = null): StagedImage => ({
+    ...image(path, hash),
+    was,
+  })
+  const version = [image('images/flow.png', 'flow'), image('images/chart.png', 'chart')]
+
+  test('one of the version’s is staged at its new path by its content, remembering where it was', () => {
+    expect(renameStaged([], version, { was: 'images/flow.png', path: 'images/states.png' })).toEqual([
+      staged('images/states.png', 'flow', 'images/flow.png'),
+    ])
+  })
+
+  test('renamed again, it’s still one rename from the version’s path; renamed back, none is left', () => {
+    const once = renameStaged([], version, { was: 'images/flow.png', path: 'images/states.png' })!
+    const twice = renameStaged(once, version, { was: 'images/states.png', path: 'pictures/states.png' })!
+    expect(twice).toEqual([staged('pictures/states.png', 'flow', 'images/flow.png')])
+    expect(renameStaged(twice, version, { was: 'pictures/states.png', path: 'images/flow.png' })).toEqual([])
+  })
+
+  test('one uploaded into the draft just moves: there’s no path in the version to remember', () => {
+    expect(
+      renameStaged([staged('images/new.png', 'new')], version, { was: 'images/new.png', path: 'images/newer.png' }),
+    ).toEqual([staged('images/newer.png', 'new')])
+  })
+
+  test('a new picture over the version’s goes with the rename, and home again is only a new picture', () => {
+    const over = [staged('images/flow.png', 'flow-2')]
+    const moved = renameStaged(over, version, { was: 'images/flow.png', path: 'images/states.png' })!
+    expect(moved).toEqual([staged('images/states.png', 'flow-2', 'images/flow.png')])
+    expect(renameStaged(moved, version, { was: 'images/states.png', path: 'images/flow.png' })).toEqual(over)
+  })
+
+  test('others staged are left as they are, in path order; no image there is null', () => {
+    const others = [staged('images/z.png', 'z'), staged('images/a.png', 'a')]
+    expect(
+      renameStaged(others, version, { was: 'images/chart.png', path: 'images/m.png' })!.map((i) => i.path),
+    ).toEqual(['images/a.png', 'images/m.png', 'images/z.png'])
+    expect(renameStaged(others, version, { was: 'images/none.png', path: 'images/m.png' })).toBeNull()
+  })
+
+  test('refused: not an image’s path, another type’s ending, or a path another file has', () => {
+    const taken = ['docs/plan.md', 'images/chart.png', 'images/flow.png']
+    const problem = (path: string) => imageRenameProblem('images/flow.png', path, taken)
+    expect(problem('images/states.png')).toBeNull()
+    expect(problem('images/states.md')).toMatch(/images/)
+    expect(problem('images/states.jpg')).toBe('it’s a PNG image, so its name keeps a PNG’s ending')
+    expect(problem('images/Chart.png')).toBe('There’s already a file called images/Chart.png')
+    // its own path in other letters is its own to take
+    expect(problem('images/Flow.png')).toBeNull()
+  })
+
+  test('the draft’s image paths: staged, and the version’s it hasn’t renamed away; never one with no file', () => {
+    const paths = draftImagePaths(
+      [staged('images/states.png', 'flow', 'images/flow.png'), staged('images/new.png', 'new')],
+      [
+        ...version,
+        { path: 'images/big.png', reason: 'too big' },
+        { path: 'images/typo.png', reason: 'not found', notFound: true },
+      ],
+    )
+    expect(paths.sort()).toEqual(['images/big.png', 'images/chart.png', 'images/new.png', 'images/states.png'])
   })
 })

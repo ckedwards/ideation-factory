@@ -27,15 +27,19 @@ export {
   type DeletedFile,
   type DraftAddition,
   DraftChange,
+  DraftChangeSent,
   type DraftEntry,
   type DraftFile,
   type DraftUnit,
+  ImageRename,
   unitSource,
 } from './draft.ts'
 export { type BlockEdit, blockEdit } from './edit.ts'
 export {
   filesInFolder,
+  folderImageMoves,
   folderRenames,
+  type ImageMove,
   imagePaths,
   imageTarget,
   type LinkFix,
@@ -48,10 +52,14 @@ export { contentHash } from './hash.ts'
 export { withoutLocation } from './location.ts'
 export {
   checkImage,
+  draftImagePaths,
   imageBytes,
   imagePathFor,
+  imageRenameProblem,
   imagesOf,
   isSkipped,
+  renameStaged,
+  type StagedImage,
   type VersionImageEntry,
   IMAGE_TYPE_LIST,
   IMAGE_TYPES,
