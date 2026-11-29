@@ -13,6 +13,7 @@ import {
   Conflict,
   Draft,
   DraftChange,
+  DraftChangeSent,
   Skipped,
   RestorePoint,
   RestorePointPreview,
@@ -56,6 +57,8 @@ const ListedImage = z.union([
     address: z.string(),
     /** Staged in the draft, not in the latest version yet (a draft's list only). */
     staged: z.boolean().optional(),
+    /** Its path in the latest version, for one the draft renamed or moved (a draft's list only). */
+    was: z.string().optional(),
   }),
   /** `notFound`: no file is known to be at the path (the repository has none, or nobody named it). */
   z.object({ path: z.string(), reason: z.string(), notFound: z.literal(true).optional() }),
@@ -489,11 +492,11 @@ export const operations = {
     mcp: true,
     summary: 'Change the draft',
     description:
-      "Adds changes to the idea's draft, in order, all or none: a block's (or heading's) new source (a heading's #s set its level), a deletion (a heading deletes its section), new Markdown at a place, a block or section moved, or some of a block's text moved into a block. Blocks are named by their IDs in the draft (get_draft), and a change gives the blocks as they read (`was`): if one reads differently now, nothing is added and it's refused with conflict, as outdated. The draft keeps the difference, not the history: your edit of a block you just edited is one change with it, and a block edited back to how it was leaves none. Needs edit access.",
+      "Adds changes to the idea's draft, in order, all or none: a block's (or heading's) new source (a heading's #s set its level), a deletion (a heading deletes its section), new Markdown at a place, a block or section moved, or some of a block's text moved into a block; or a file made, renamed or deleted, or an image renamed or moved (rename-image, by its path), each with the links to it fixed. Blocks are named by their IDs in the draft (get_draft), and a change gives the blocks as they read (`was`): if one reads differently now, nothing is added and it's refused with conflict, as outdated. The draft keeps the difference, not the history: your edit of a block you just edited is one change with it, and a block edited back to how it was leaves none. Needs edit access.",
     method: 'POST',
     path: '/ideas/{idea}/draft/changes',
     kind: 'write',
-    input: z.strictObject({ idea: IdeaId, changes: z.array(DraftChange).min(1).max(200) }),
+    input: z.strictObject({ idea: IdeaId, changes: z.array(DraftChangeSent).min(1).max(200) }),
     /** Each change's key in the draft (one folded into an earlier change has that one's); null where it took a change out. */
     output: z.object({ keys: z.array(z.string().nullable()) }),
   }),
