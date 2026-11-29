@@ -509,7 +509,8 @@ export const operations = {
     method: 'POST',
     path: '/ideas/{idea}/draft/changes/{key}/undo',
     kind: 'write',
-    input: z.strictObject({ idea: IdeaId, key: z.string().min(1).max(64) }),
+    // a change's key: an image renamed is keyed by its path (`image:` and up to 512 characters)
+    input: z.strictObject({ idea: IdeaId, key: z.string().min(1).max(520) }),
     output: z.object({}),
   }),
 
