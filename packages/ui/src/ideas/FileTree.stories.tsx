@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { useState } from 'react'
-import { expect, fn, screen } from 'storybook/test'
+import { expect, fn, screen, within } from 'storybook/test'
 import { FileTree, type FileTreeActions, type FileTreeFile, type FileTreeProps, type NameBox } from './FileTree.tsx'
 
 const file = (id: string, path: string, more: Partial<FileTreeFile> = {}): FileTreeFile => ({
@@ -278,6 +278,7 @@ export const Keys: Story = {
 /**
  * An idea's images, each a row in its folder with a picture's icon, so the tree matches what sync
  * pushed. No ⋯ on them, nor on a folder of images only, until renaming and deleting images is built.
+ * One the repository has that wasn't uploaded (too big, say) is a row too, in gray, saying why.
  */
 export const WithImages: Story = {
   args: {
@@ -285,14 +286,30 @@ export const WithImages: Story = {
       file('f1', 'docs/offline.md'),
       { ...file('i1', 'docs/images/sync-flow.png'), fixed: true },
       { ...file('i2', 'docs/images/costs.png', { state: 'new' }), fixed: true },
+      {
+        ...file('i3', 'docs/images/walkthrough.png'),
+        fixed: true,
+        notUploaded: 'walkthrough.png is 14.2 MB. This site takes images up to 10 MB.',
+      },
       file('f2', 'notes.md'),
     ],
     closed: [],
   },
-  play: async ({ canvas }) => {
+  play: async ({ canvas, userEvent }) => {
     await expect(canvas.getByRole('treeitem', { name: /^costs\.png ?, new/ })).toBeVisible()
     await expect(canvas.queryByRole('button', { name: 'docs/images/sync-flow.png: actions' })).toBeNull()
     await expect(canvas.queryByRole('button', { name: 'docs/images: actions' })).toBeNull()
     await expect(canvas.getByRole('button', { name: 'docs/offline.md: actions' })).toBeInTheDocument()
+    // one that wasn't uploaded: said to a screen reader, and why in its tooltip; no ⋯, and F2 does nothing
+    const absent = canvas.getByRole('treeitem', { name: /^walkthrough\.png ?, not uploaded/ })
+    await expect(absent).toHaveClass('is-not-uploaded')
+    await expect(within(absent).getByRole('link')).toHaveAttribute(
+      'title',
+      'Not uploaded: walkthrough.png is 14.2 MB. This site takes images up to 10 MB.',
+    )
+    await expect(canvas.queryByRole('button', { name: 'docs/images/walkthrough.png: actions' })).toBeNull()
+    absent.focus()
+    await userEvent.keyboard('{F2}')
+    await expect(canvas.queryByRole('textbox')).toBeNull()
   },
 }

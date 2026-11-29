@@ -1,6 +1,15 @@
 // An idea's files as a tree (file-tree.ts).
 import { describe, expect, test } from 'bun:test'
-import { buildTree, folderHint, folderPaths, isImage, stateHint, type TreeFile, visibleRows } from './file-tree.ts'
+import {
+  buildTree,
+  folderHint,
+  folderPaths,
+  isImage,
+  notUploadedHint,
+  stateHint,
+  type TreeFile,
+  visibleRows,
+} from './file-tree.ts'
 
 const files: TreeFile[] = [
   { id: 'f1', path: 'offline.md', comments: 1 },
@@ -63,6 +72,17 @@ describe('the tree', () => {
     expect(folderHint({ changed: true, deleted: true })).toBe('Deleted in the draft, with everything in it')
     expect(folderHint({ changed: false, deleted: false })).toBeNull()
     expect([isImage('images/chart.png'), isImage('notes/plan.md')]).toEqual([true, false])
+  })
+
+  test('an image that wasn’t uploaded says why, and marks no folder: the draft didn’t do it', () => {
+    expect(notUploadedHint('big.png is 14.2 MB. This site takes images up to 10 MB.')).toBe(
+      'Not uploaded: big.png is 14.2 MB. This site takes images up to 10 MB.',
+    )
+    const tree = buildTree([
+      { id: 'i1', path: 'docs/images/big.png', notUploaded: 'too big' },
+      { id: 'f1', path: 'docs/plan.md' },
+    ])
+    expect(tree.folders.map((f) => [f.path, f.count, f.changed])).toEqual([['docs', 2, false]])
   })
 
   test('a closed folder hides what’s in it, unless it holds the file being read', () => {

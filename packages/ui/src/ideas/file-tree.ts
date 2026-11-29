@@ -10,6 +10,8 @@
 // - **Open by default:** a folder is open unless it's been closed, and the one holding the file being
 //   read is always open.
 // - Rows don't assume Markdown: a file is any path (an image is a file too).
+// - **An image that wasn't uploaded** is a row too, as it's a file of the repository's: gray, saying
+//   why. It isn't something the draft does, so it marks no folder.
 
 /**
  * What the draft does to a file. A file renamed and changed is `changed`, with `was`; `renamed` is a
@@ -29,6 +31,8 @@ export interface TreeFile {
   comments?: number
   /** No ⋯ on its row: an image, until renaming and deleting images from the tree is built. */
   fixed?: boolean
+  /** An image the repository has that wasn't uploaded, and why, as sync said it. */
+  notUploaded?: string | null
 }
 
 export interface FolderNode {
@@ -131,6 +135,11 @@ export function stateHint(state: FileState | null | undefined, was?: string | nu
     default:
       return null
   }
+}
+
+/** Why an image wasn't uploaded, for its name's tooltip: sync's own words after what happened. */
+export function notUploadedHint(reason: string): string {
+  return `Not uploaded: ${reason}`
 }
 
 /** A closed folder's mark, in words. */

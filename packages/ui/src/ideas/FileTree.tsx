@@ -3,6 +3,7 @@
 // (a folder, open or closed, a page, a picture), and what the draft does to each file in its name's
 // color: new in green, changed in amber, deleted struck through; a rename alone isn't marked, as the
 // commit lists it. The name's tooltip says it in words, and so does hidden text for a screen reader.
+// An image the repository has that wasn't uploaded is a row in gray, its tooltip saying why.
 // A closed folder shows the comments and changes inside it; which folders are closed is the page's to
 // keep.
 //
@@ -21,6 +22,7 @@ import {
   folderOf,
   folderPaths,
   isImage,
+  notUploadedHint,
   stateHint,
   type TreeFile,
   type TreeRow,
@@ -206,7 +208,7 @@ export function FileTree({
         }
         break
       case 'F2':
-        if (actions && row.kind === 'file' && row.node.file.state !== 'deleted') {
+        if (actions && row.kind === 'file' && row.node.file.state !== 'deleted' && !row.node.file.fixed) {
           setBox({ kind: 'rename', file: row.node.file.id })
         } else if (actions && row.kind === 'folder' && !row.node.deleted) {
           setBox({ kind: 'rename-folder', folder: row.node.path })
@@ -215,7 +217,13 @@ export function FileTree({
         }
         break
       case 'Delete':
-        if (actions && row.kind === 'file' && row.node.file.state !== 'deleted' && live.length > 1) {
+        if (
+          actions &&
+          row.kind === 'file' &&
+          row.node.file.state !== 'deleted' &&
+          !row.node.file.fixed &&
+          live.length > 1
+        ) {
           actions.onDelete(row.node.file.id)
         } else if (actions && row.kind === 'folder' && !row.node.deleted) {
           actions.onDeleteFolder(row.node.path)
@@ -379,9 +387,10 @@ function Row({ row, tabIndex, current, menu, onToggle, onFocus, ref }: RowProps)
   }
   const { file, name } = row.node
   const state = file.state ?? null
-  const hint = stateHint(state, file.was)
+  const absent = file.notUploaded ?? null
+  const hint = absent ? notUploadedHint(absent) : stateHint(state, file.was)
   // a rename alone isn't marked: its tooltip says where it was
-  const mark = state && state !== 'renamed' ? `is-${state}` : null
+  const mark = absent ? 'is-not-uploaded' : state && state !== 'renamed' ? `is-${state}` : null
   return (
     <li
       ref={ref}
@@ -404,7 +413,7 @@ function Row({ row, tabIndex, current, menu, onToggle, onFocus, ref }: RowProps)
           title={hint ?? undefined}
         >
           {name}
-          {mark && <span className="visually-hidden">, {state}</span>}
+          {mark && <span className="visually-hidden">, {absent ? 'not uploaded' : state}</span>}
         </Link>
         {(file.comments ?? 0) > 0 && <Comments n={file.comments!} />}
       </span>
