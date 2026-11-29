@@ -1,0 +1,395 @@
+/*
+ * Reference only: the styles of the reader-view mockup, as they were when the design was agreed
+ * (docs/design-reader-view.md, docs/handoff-reader-view.md). Not used by the app.
+ *
+ * The mockup kept two layers in one box: .rv-normal is a stand-in for the Files tab, and .rv-reader is the
+ * reader. .is-reader on their parent means the reader is open, .has-comments that comments are on. The
+ * values (sizes, distances, times, curves) are the design; the class names and structure are not.
+ * --d is entering and leaving, --dc is comments on and off. Tokens (--surface-2, --space-5 ...) are the app's.
+ */
+
+/* ---- the reader view ---- */
+.rv-stage {
+  --d: 300ms;
+  --dc: 240ms;
+  --ease: cubic-bezier(.4,0,.2,1);
+  position: relative;
+  width: 1440px;
+  height: var(--mk-h);
+  overflow: hidden;
+  background: var(--bg);
+}
+.rv-normal {
+  position: absolute;
+  inset: 0;
+}
+.is-reader .rv-normal {
+  pointer-events: none;
+}
+
+/* everything around the text leaves: the bars upward, the side columns to their sides */
+.rv-normal .app-bar,
+.rv-normal .idea-bar,
+.rv-normal .idea-frame-tabs,
+.rv-normal .idea-page-nav,
+.rv-normal .idea-page-panel,
+.rv-normal .doc-toolbar {
+  transition: transform var(--d) var(--ease),opacity var(--d) ease;
+}
+.is-reader .rv-normal .app-bar,
+.is-reader .rv-normal .idea-bar,
+.is-reader .rv-normal .idea-frame-tabs {
+  opacity: 0;
+  transform: translateY(-1.5rem);
+}
+.is-reader .rv-normal .idea-page-nav {
+  opacity: 0;
+  transform: translateX(-2rem);
+}
+.is-reader .rv-normal .idea-page-panel {
+  opacity: 0;
+  transform: translateX(2rem);
+}
+.is-reader .rv-normal .doc-toolbar {
+  opacity: 0;
+}
+
+/* the text itself is handed to the reader's sheet at once, and handed back when the sheet has carried it home */
+.rv-normal .idea-page-measure .prose {
+  transition: opacity 0s linear var(--d);
+}
+.is-reader .rv-normal .idea-page-measure .prose {
+  opacity: 0;
+  transition: opacity 0s;
+}
+.rv-reader {
+  position: absolute;
+  inset: 0;
+  overflow: hidden auto;
+  background-color: transparent;
+  visibility: hidden;
+  transition: background-color var(--d) ease,visibility 0s linear var(--d);
+}
+.is-reader .rv-reader {
+  background-color: var(--surface-2);
+  visibility: visible;
+  transition: background-color var(--d) ease,visibility 0s;
+}
+.rv-top {
+  opacity: 0;
+  transition: opacity var(--d) ease;
+}
+.is-reader .rv-top {
+  opacity: 1;
+}
+.rv-top {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-5);
+  background: var(--surface-2);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+}
+.rv-what {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  min-width: 0;
+  color: var(--ink-3);
+}
+.rv-title {
+  color: var(--ink-2);
+  font-family: var(--font-display);
+  font-size: var(--text-md);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rv-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: none;
+}
+.rv-tools .button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.rv-tools kbd {
+  padding: 0 var(--space-1);
+  border: var(--hairline) solid var(--rule-strong);
+  border-radius: var(--radius-sm);
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-size: .6875rem;
+}
+
+/* the pages' names, down the left: out of the flow, so the pages centre on the window */
+.rv-nav {
+  position: sticky;
+  top: 4.25rem;
+  height: 0;
+  z-index: 2;
+}
+.rv-nav-in {
+  width: 13rem;
+  margin-left: var(--space-5);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  opacity: 0;
+  transform: translateX(-.75rem);
+  transition: opacity var(--d) ease,transform var(--d) var(--ease);
+}
+.is-reader .rv-nav-in {
+  opacity: 1;
+  transform: none;
+  transition-delay: calc(var(--d) * .35);
+}
+.rv-nav ol {
+  display: grid;
+  gap: var(--hairline);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rv-nav-item>a {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  color: var(--ink-3);
+  text-decoration: none;
+  cursor: pointer;
+}
+.rv-nav-item>a:hover {
+  color: var(--ink);
+}
+.rv-nav-n {
+  flex: none;
+  width: 1rem;
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+.rv-nav-item.is-current>a {
+  color: var(--ink);
+  font-weight: 600;
+}
+.rv-nav-sections {
+  display: none!important;
+  margin: var(--space-1) 0 var(--space-2) calc(var(--space-2) + 1.5rem)!important;
+  border-left: var(--hairline) solid var(--rule-strong);
+}
+.rv-nav-item.is-current .rv-nav-sections {
+  display: grid!important;
+}
+.rv-nav-sections a {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-left: calc(var(--hairline) * -1);
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-3);
+  border-left: calc(var(--hairline) * 2) solid transparent;
+  color: var(--ink-3);
+  font-size: var(--text-xs);
+  text-decoration: none;
+  cursor: pointer;
+}
+.rv-nav-sections a:hover {
+  color: var(--ink);
+}
+.rv-nav-sections a.is-current {
+  border-left-color: var(--accent);
+  color: var(--ink);
+}
+.rv-nav-count {
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--mark);
+  color: var(--mark-ink);
+  font-size: .625rem;
+  font-weight: 700;
+  opacity: 0;
+  transition: opacity var(--dc) ease;
+}
+.has-comments .rv-nav-count {
+  opacity: 1;
+}
+
+/* the pages: one sheet a file, one under the other, on a darker ground */
+.rv-pages {
+  display: grid;
+  gap: var(--space-6);
+  padding: var(--space-2) 16.5rem 6rem;
+  transition: padding var(--dc) var(--ease);
+}
+.has-comments .rv-pages {
+  padding-right: 4rem;
+}
+.rv-pages.is-still,
+.rv-pages.is-still .rv-row {
+  transition: none;
+}
+.rv-row {
+  display: grid;
+  grid-template-columns: minmax(0,46rem) 0rem;
+  column-gap: 0rem;
+  justify-content: center;
+  align-items: start;
+  transition: grid-template-columns var(--dc) var(--ease),column-gap var(--dc) var(--ease);
+}
+.has-comments .rv-row {
+  grid-template-columns: minmax(0,46rem) 22rem;
+  column-gap: 1.5rem;
+}
+.rv-page {
+  position: relative;
+  box-sizing: border-box;
+  min-width: 0;
+  padding: var(--space-6) var(--space-7) var(--space-8);
+  border: var(--hairline) solid var(--rule);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+.rv-page-head {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-6);
+  padding-bottom: var(--space-3);
+  border-bottom: var(--hairline) solid var(--rule);
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+.rv-page-n {
+  font-family: var(--font-ui);
+  font-variant-numeric: tabular-nums;
+}
+
+/* comments off: the text is clean; on: the marks come back */
+.rv-page .md-mark {
+  border-bottom-color: transparent;
+  background-color: transparent;
+  color: inherit;
+  cursor: text;
+  transition: background-color var(--dc) ease,border-color var(--dc) ease;
+}
+.has-comments .rv-page .md-mark {
+  border-bottom-color: var(--mark-line);
+  background-color: var(--mark);
+  color: var(--mark-ink);
+  cursor: pointer;
+}
+.has-comments .rv-page .md-mark.is-active {
+  background-color: var(--mark-active);
+}
+.rv-notes {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  transition: min-height var(--dc) var(--ease);
+}
+.has-comments .rv-notes {
+  min-height: var(--notes-h,0);
+}
+.rv-note {
+  position: absolute;
+  left: 0;
+  width: 22rem;
+  opacity: 0;
+  transform: translateX(1.25rem);
+  pointer-events: none;
+  transition: opacity var(--dc) ease,transform var(--dc) var(--ease),top var(--dc) var(--ease);
+}
+.rv-note.is-going {
+  opacity: 0!important;
+  transform: translateX(1.25rem)!important;
+  transition-delay: 0s!important;
+}
+.has-comments .rv-note {
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+  transition-delay: calc(var(--i,0) * 30ms);
+}
+.rv-note .comment-card.is-active {
+  border-color: var(--mark-line);
+  box-shadow: var(--shadow-sm);
+}
+.rv-note .comment-actions,
+.rv-note .suggestion-actions {
+  max-height: 0;
+  margin-top: calc(var(--space-2) * -1);
+  overflow: hidden;
+  opacity: 0;
+  transition: max-height .22s var(--ease),margin-top .22s var(--ease),opacity .22s ease;
+}
+.rv-note:hover .comment-actions,
+.rv-note:hover .suggestion-actions,
+.rv-note:focus-within .comment-actions,
+.rv-note:focus-within .suggestion-actions,
+.rv-note .comment-card.is-active .comment-actions,
+.rv-note .comment-card.is-active .suggestion-actions {
+  max-height: 5rem;
+  margin-top: 0;
+  opacity: 1;
+}
+.rv-note:hover .comment-actions,
+.rv-note:hover .suggestion-actions {
+  transition-delay: .12s;
+}
+.rv-note:hover,
+.rv-note:focus-within {
+  z-index: 3;
+}
+.rv-note .comment-card {
+  transition: box-shadow .22s ease,border-color .22s ease;
+}
+.rv-note:hover .comment-card,
+.rv-note:focus-within .comment-card {
+  box-shadow: var(--shadow);
+}
+@media (hover:none) {
+  .rv-note .comment-actions,.rv-note .suggestion-actions{max-height:none;margin-top:0;overflow:visible;opacity:1}
+}
+.rv-reply {
+  display: grid;
+  gap: var(--space-2);
+}
+.rv-reply-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+.rv-drafted {
+  color: var(--ink-2);
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
+}
+.rv-page .rv-changed {
+  border-radius: calc(var(--radius-sm) / 2);
+  animation: rv-changed 1.6s ease-out;
+}
+from {
+  background-color: var(--ins-bg);
+}
+to {
+  background-color: transparent;
+}
+.rv-note-where {
+  margin: 0 0 var(--space-1);
+  color: var(--ink-3);
+  font-family: var(--font-ui);
+  font-size: var(--text-xs);
+}
