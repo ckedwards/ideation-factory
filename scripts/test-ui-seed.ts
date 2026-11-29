@@ -226,19 +226,31 @@ const imageBytes = async (file: string) =>
   new Uint8Array(await Bun.file(new URL(`./test-ui-images/${file}`, import.meta.url)).arrayBuffer())
 
 /** Images as a version of their own: each uploaded (stored), then named in a sync, as `ideaf sync` does. */
-async function syncImages(by: Person, idea: string, images: Record<string, string>) {
+async function syncImages(
+  by: Person,
+  idea: string,
+  images: Record<string, string>,
+  notUploaded: Record<string, string> = {},
+) {
   const named = []
   for (const [path, file] of Object.entries(images)) {
     named.push(await by.upload(uploadImagePath({ idea, path, store: true }), await imageBytes(file)))
   }
-  await by.api.sync({ idea, files: [], images: named.map(({ path, hash }) => ({ path, hash })) })
+  await by.api.sync({
+    idea,
+    files: [],
+    images: [
+      ...named.map(({ path, hash }) => ({ path, hash })),
+      ...Object.entries(notUploaded).map(([path, reason]) => ({ path, reason })),
+    ],
+  })
 }
 
 /** The rest of an idea made: its images, sharing, reviewers, discussion, versions, reviews and end. */
 async function fillIdea(seed: IdeaSeed, idea: string) {
   const author = who(seed.by)
   if (seed.images) {
-    await syncImages(author, idea, seed.images)
+    await syncImages(author, idea, seed.images, seed.imagesNotUploaded)
   }
   for (const share of seed.share ?? []) {
     await author.api.setAccess({

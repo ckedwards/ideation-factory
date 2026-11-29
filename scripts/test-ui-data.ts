@@ -197,6 +197,11 @@ export interface IdeaSeed {
    * as `ideaf start` does (an idea can't take images before it exists).
    */
   images?: Record<string, string>
+  /**
+   * Images its Markdown refers to that a sync couldn't send, by path, each with why, as `ideaf sync`
+   * names them: files of the repository's (too big, say), which the tree lists in gray.
+   */
+  imagesNotUploaded?: Record<string, string>
   /** Sent for review when it's made; a draft otherwise. */
   review?: boolean
   /** Who else has access: @person or group:handle (view unless edit), or everyone. */
