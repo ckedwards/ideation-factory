@@ -10,7 +10,7 @@
 import { ApiError, readUploadResponse, uploadImagePath } from '@ideaf/api'
 import { checkImage, contentHash, imagePaths } from '@ideaf/core'
 import { CliError, type Context, EXIT } from './context.ts'
-import { readBytes, writeBytes } from './workspace.ts'
+import { readBytes, removeFile, writeBytes } from './workspace.ts'
 
 /** An image the Markdown here refers to: its bytes and their hash, or why it can't be sent. */
 export type LocalImage =
@@ -111,14 +111,19 @@ export function trackedImages(images: LocalImage[], named?: NamedImage[]): Recor
 
 /**
  * Writes an idea's images here: those `files` refer to, from `listed` (a version's, or the draft's).
- * One that's here as it was pulled, or not here, is written; one edited here since is kept.
+ * One that's here as it was pulled, or not here, is written; one edited here since is kept. One
+ * renamed or moved there (the same picture, at a path that's new here, with its old path no longer
+ * referred to) is moved here too: the copy at its old path goes, unless it was edited since.
  */
 export async function pullImages(
   ctx: Context,
   listed: Array<{ path: string; hash?: string; address?: string }>,
   files: Iterable<{ path: string; content: string }>,
   tracked: Record<string, string> | undefined,
-): Promise<{ images: Record<string, string>; changes: Array<{ path: string; change: 'written' | 'kept' }> }> {
+): Promise<{
+  images: Record<string, string>
+  changes: Array<{ path: string; change: 'written' | 'kept' | 'moved'; from?: string }>
+}> {
   const wanted = new Set<string>()
   for (const file of files) {
     if (file.content.includes('![')) {
@@ -128,7 +133,7 @@ export async function pullImages(
     }
   }
   const images: Record<string, string> = {}
-  const changes: Array<{ path: string; change: 'written' | 'kept' }> = []
+  const changes: Array<{ path: string; change: 'written' | 'kept' | 'moved'; from?: string }> = []
   for (const image of listed) {
     if (!image.hash || !image.address || !wanted.has(image.path)) {
       continue
@@ -150,6 +155,23 @@ export async function pullImages(
     await writeBytes(ctx.ws, image.path, new Uint8Array(await response.arrayBuffer()))
     images[image.path] = image.hash
     changes.push({ path: image.path, change: 'written' })
+  }
+  // renamed or moved: the pages no longer refer to its old path, and the same picture is somewhere new
+  for (const [old, hash] of Object.entries(tracked ?? {})) {
+    if (wanted.has(old)) {
+      continue
+    }
+    const to = Object.keys(images).find((path) => images[path] === hash && tracked?.[path] === undefined)
+    const here = to ? await readBytes(ctx.ws, old) : null
+    if (!to || !here) {
+      continue
+    }
+    if ((await contentHash(here)) !== hash) {
+      changes.push({ path: old, change: 'kept' })
+      continue
+    }
+    await removeFile(ctx.ws, old)
+    changes.push({ path: to, change: 'moved', from: old })
   }
   return { images, changes }
 }
