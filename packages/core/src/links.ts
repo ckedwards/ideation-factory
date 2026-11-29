@@ -11,6 +11,9 @@
 //   rewritten; its text, title, a `#heading` or `?query` after it stay as they are.
 // - **Several at once:** a folder renamed is every file in it renamed together, so links between
 //   two of them, which don't change, aren't touched.
+// - **Images too:** an image isn't one of the idea's files here (it has no text), but pages link to it
+//   by its path all the same, so an image renamed or moved (`moves`) is fixed like a file renamed, and
+//   one that moves with the page showing it keeps its link as written.
 import type { Root, RootContent } from 'mdast'
 import type { Command } from './batch.ts'
 import type { DraftChange } from './draft.ts'
@@ -21,6 +24,12 @@ import { markdownTree, parseMarkdown } from './markdown.ts'
 /** A file to rename, by ID, and its new path. */
 export interface Rename {
   file: string
+  path: string
+}
+
+/** An image renamed or moved: its path before, and after. */
+export interface ImageMove {
+  was: string
   path: string
 }
 
@@ -43,11 +52,17 @@ interface Address {
   angle: boolean
 }
 
-/** The fixes renaming `renames` together needs, a block at a time, in file order. */
-export function linkFixes(idea: Idea, renames: readonly Rename[]): LinkFix[] {
+/**
+ * The fixes renaming `renames` together needs, a block at a time, in file order; with `moves`, the
+ * images renamed or moved with them.
+ */
+export function linkFixes(idea: Idea, renames: readonly Rename[], moves: readonly ImageMove[] = []): LinkFix[] {
   const newPath = new Map(renames.map((r) => [r.file, r.path]))
   // a link names a file by its path: the path each file had, to the one it will have
   const byOldPath = new Map(idea.files.map((f) => [f.path, newPath.get(f.id) ?? f.path]))
+  for (const move of moves) {
+    byOldPath.set(move.was, move.path)
+  }
   const fixes: LinkFix[] = []
   for (const file of idea.files) {
     const from = folderOf(file.path)
@@ -186,6 +201,14 @@ export function folderRenames(idea: Idea, folder: string, to: string): Rename[] 
   return idea.files
     .filter((f) => f.path.startsWith(prefix))
     .map((f) => ({ file: f.id, path: `${to}/${f.path.slice(prefix.length)}` }))
+}
+
+/** The moves that take the images under a folder (its path, `research`) to `to`, from their paths. */
+export function folderImageMoves(images: readonly string[], folder: string, to: string): ImageMove[] {
+  const prefix = `${folder}/`
+  return images
+    .filter((path) => path.startsWith(prefix))
+    .map((path) => ({ was: path, path: `${to}/${path.slice(prefix.length)}` }))
 }
 
 /** The files under a folder (its path, `research`), by ID. */

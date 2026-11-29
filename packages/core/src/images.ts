@@ -281,6 +281,84 @@ export function imagesOf(
   return [...out.values()]
 }
 
+/**
+ * An image staged in the draft: uploaded into it, or one of the latest version's that the draft
+ * renamed or moved (`was`, its path there), its bytes the same and stored once.
+ */
+export interface StagedImage extends VersionImage {
+  was: string | null
+}
+
+/**
+ * Why an image can't be renamed from `was` to `path`, or null if it can: a path that isn't an
+ * image's, an ending of another type (its bytes stay what they are), or a path another file has
+ * (`taken`: the idea's other paths, pages and images).
+ */
+export function imageRenameProblem(was: string, path: string, taken: Iterable<string>): string | null {
+  const problem = imagePathProblem(path)
+  if (problem) {
+    return problem
+  }
+  const type = imageTypeOfPath(was)
+  if (type && imageTypeOfPath(path) !== type) {
+    return `it’s a ${NAMES[type]} image, so its name keeps a ${NAMES[type]}’s ending`
+  }
+  for (const other of taken) {
+    if (other !== was && other.toLowerCase() === path.toLowerCase()) {
+      return `There’s already a file called ${path}`
+    }
+  }
+  return null
+}
+
+/**
+ * The draft's staged images once the image at `move.was` is renamed or moved to `move.path`, on the
+ * latest version's images (`version`); null if the draft has no image there.
+ *
+ * - **One staged there** moves, and remembers the version's path it came from, if it came from one.
+ * - **One of the version's** is staged at its new path, by its content: no bytes are copied.
+ * - **Back where the version has it**, with the version's picture: nothing's left staged. Renaming
+ *   it back is how a rename is undone.
+ */
+export function renameStaged(
+  staged: readonly StagedImage[],
+  version: readonly VersionImage[],
+  move: { was: string; path: string },
+): StagedImage[] | null {
+  const there = staged.find((image) => image.path === move.was)
+  const before = version.find((image) => image.path === move.was)
+  if (!there && !before) {
+    return null
+  }
+  const rest = staged.filter((image) => image.path !== move.was && image.path !== move.path)
+  const moved: StagedImage = there
+    ? { ...there, path: move.path, was: there.was ?? (before ? move.was : null) }
+    : { ...before!, path: move.path, was: move.was }
+  if (moved.was === moved.path) {
+    // home again: with the version's picture nothing has changed, with another it's only a new picture
+    if (version.find((image) => image.path === moved.path)?.hash === moved.hash) {
+      return rest
+    }
+    moved.was = null
+  }
+  return [...rest, moved].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
+}
+
+/**
+ * The paths of the draft's images: those staged, and the latest version's (those not uploaded too,
+ * unless no file's there) that the draft hasn't renamed away or put another picture over.
+ */
+export function draftImagePaths(staged: readonly StagedImage[], version: readonly VersionImageEntry[]): string[] {
+  const away = new Set(staged.flatMap((image) => (image.was ? [image.was] : [])))
+  const here = new Set(staged.map((image) => image.path))
+  return [
+    ...here,
+    ...version
+      .filter((image) => !here.has(image.path) && !away.has(image.path) && !(isSkipped(image) && image.notFound))
+      .map((image) => image.path),
+  ]
+}
+
 /** Their bytes together, as limits.max_idea_image_bytes counts them. */
 export function imageBytes(images: readonly VersionImageEntry[]): number {
   return images.reduce((sum, image) => sum + (isSkipped(image) ? 0 : image.bytes), 0)

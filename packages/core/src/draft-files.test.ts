@@ -4,7 +4,7 @@ import { describe, expect, test } from 'bun:test'
 import { applyBatch } from './apply.ts'
 import { buildDraft, type DraftChange, type DraftEntry } from './draft.ts'
 import { createIdea, type Idea, textAnchor } from './idea.ts'
-import { folderRenames, linkFixes, renameChanges, renameFixCommands } from './links.ts'
+import { folderImageMoves, folderRenames, linkFixes, renameChanges, renameFixCommands } from './links.ts'
 
 // f1 index.md: s2 Index, b3; f4 sync-states.md: s5 States, b6; f7 research/interviews.md: b8;
 // f9 research/notes.md: b10; next ID 11
@@ -267,6 +267,65 @@ describe('the links a fix rewrites', () => {
 
   test('a reference link isn’t touched: its definition is', () => {
     expect(fixes('See [notes][n].\n\n[n]: notes.md\n', 'plan.md', 'docs/plan.md')).toEqual(['[n]: ../notes.md'])
+  })
+})
+
+describe('an image renamed or moved', () => {
+  // f1 docs/offline.md; f(next) notes.md; the images aren't files of the idea's: pages name them by path
+  const pages = () =>
+    createIdea([
+      {
+        path: 'docs/offline.md',
+        source: '![the flow](images/flow.png "Flow")\n\nAgain, by reference: ![flow][f]\n\n[f]: images/flow.png\n',
+      },
+      {
+        path: 'notes.md',
+        source: 'From another folder: ![flow](docs/images/flow.png) and ![logo](shared/logo.svg).\n',
+      },
+    ])
+  const sources = (fixes: ReturnType<typeof linkFixes>) => fixes.map((f) => f.source)
+
+  test('every link to it is fixed: a plain image, one by reference, and one from another folder', () => {
+    const fixes = linkFixes(pages(), [], [{ was: 'docs/images/flow.png', path: 'docs/images/states.png' }])
+    expect(sources(fixes)).toEqual([
+      '![the flow](images/states.png "Flow")',
+      '[f]: images/states.png',
+      'From another folder: ![flow](docs/images/states.png) and ![logo](shared/logo.svg).',
+    ])
+    // the image by reference names its definition, which is what changed
+    expect(fixes.map((f) => f.links)).toEqual([1, 1, 1])
+  })
+
+  test('moved to another folder, each link is rewritten from where its page is', () => {
+    const fixes = linkFixes(pages(), [], [{ was: 'docs/images/flow.png', path: 'shared/flow.png' }])
+    expect(sources(fixes)).toEqual([
+      '![the flow](../shared/flow.png "Flow")',
+      '[f]: ../shared/flow.png',
+      'From another folder: ![flow](shared/flow.png) and ![logo](shared/logo.svg).',
+    ])
+  })
+
+  test('with the page that shows it, in one change: their link stays as written, and others follow', () => {
+    const base = pages()
+    const moves = folderImageMoves(['docs/images/flow.png', 'shared/logo.svg'], 'docs', 'handbook')
+    expect(moves).toEqual([{ was: 'docs/images/flow.png', path: 'handbook/images/flow.png' }])
+    const fixes = linkFixes(base, folderRenames(base, 'docs', 'handbook'), moves)
+    // docs/offline.md's own links to images/flow.png still lead there from handbook/: untouched
+    expect(sources(fixes)).toEqual([
+      'From another folder: ![flow](handbook/images/flow.png) and ![logo](shared/logo.svg).',
+    ])
+  })
+
+  test('the page alone moved leaves the image where it is, and reaches back for it', () => {
+    const base = pages()
+    expect(sources(linkFixes(base, [{ file: 'f1', path: 'handbook/offline.md' }]))).toEqual([
+      '![the flow](../docs/images/flow.png "Flow")',
+      '[f]: ../docs/images/flow.png',
+    ])
+  })
+
+  test('an image nothing links to needs no fixes', () => {
+    expect(linkFixes(pages(), [], [{ was: 'docs/images/unused.png', path: 'docs/images/kept.png' }])).toEqual([])
   })
 })
 
