@@ -9,6 +9,8 @@
 //
 // For someone who can edit, `+` beside the label makes a file, and each row's ⋯ renames or deletes
 // it (a folder's makes a file in it, renames or deletes it); a deleted one is restored the same way.
+// An image's ⋯ renames or moves it and that's all: it leaves when no page shows it, so it has no
+// Delete, and a folder of images only has none either.
 // Making and renaming happen in a name box in the row, checked as you type. Keys: Up and Down move,
 // Right opens a folder, Left closes it or goes up, Enter opens, F2 renames, Delete deletes.
 import { type CSSProperties, Fragment, type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from 'react'
@@ -17,7 +19,6 @@ import { Icon } from '../labels/Icon.tsx'
 import { Link } from '../link/Link.tsx'
 import {
   buildTree,
-  type FolderNode,
   folderHint,
   folderOf,
   folderPaths,
@@ -90,7 +91,8 @@ export function FileTree({
   const [focused, setFocused] = useState(0)
   const items = useRef<Array<HTMLElement | null>>([])
   const labelId = useId()
-  const live = files.filter((f) => f.state !== 'deleted')
+  // the idea's pages, which it keeps at least one of: its images don't count
+  const live = files.filter((f) => !f.image && f.state !== 'deleted')
   const byId = new Map(files.map((f) => [f.id, f]))
 
   const setOpen = (folder: string, open: boolean) => {
@@ -120,8 +122,12 @@ export function FileTree({
       if (file.state === 'deleted') {
         return [{ label: 'Restore', onSelect: () => actions.onRestore(file.id) }]
       }
+      const rename = { label: 'Rename', shortcut: 'F2', onSelect: () => setBox({ kind: 'rename', file: file.id }) }
+      if (file.image) {
+        return [rename]
+      }
       return [
-        { label: 'Rename', shortcut: 'F2', onSelect: () => setBox({ kind: 'rename', file: file.id }) },
+        rename,
         {
           label: 'Delete',
           danger: true,
@@ -131,7 +137,7 @@ export function FileTree({
       ]
     }
     const folder = row.node
-    // a folder of images only, until renaming and deleting images is built: nothing to do to it
+    // nothing in it can be moved (images that weren't uploaded, say): nothing to do to it
     const inside = files.filter((f) => f.path.startsWith(`${folder.path}/`))
     if (inside.length > 0 && inside.every((f) => f.fixed)) {
       return []
@@ -139,7 +145,8 @@ export function FileTree({
     if (folder.deleted) {
       return [{ label: 'Restore folder', onSelect: () => actions.onRestoreFolder(folder.path) }]
     }
-    const holdsAll = live.every((f) => f.path.startsWith(`${folder.path}/`))
+    const pages = live.filter((f) => f.path.startsWith(`${folder.path}/`))
+    const holdsAll = pages.length === live.length
     return [
       {
         label: 'New file here',
@@ -153,12 +160,17 @@ export function FileTree({
         shortcut: 'F2',
         onSelect: () => setBox({ kind: 'rename-folder', folder: folder.path }),
       },
-      {
-        label: 'Delete folder',
-        danger: true,
-        onSelect: () => actions.onDeleteFolder(folder.path),
-        ...(holdsAll ? { unavailable: 'An idea keeps at least one file.' } : {}),
-      },
+      // deleting it deletes its pages: a folder of images only has none, and they go when nothing shows them
+      ...(pages.length > 0
+        ? [
+            {
+              label: 'Delete folder',
+              danger: true,
+              onSelect: () => actions.onDeleteFolder(folder.path),
+              ...(holdsAll ? { unavailable: 'An idea keeps at least one file.' } : {}),
+            },
+          ]
+        : []),
     ]
   }
 
@@ -210,7 +222,7 @@ export function FileTree({
       case 'F2':
         if (actions && row.kind === 'file' && row.node.file.state !== 'deleted' && !row.node.file.fixed) {
           setBox({ kind: 'rename', file: row.node.file.id })
-        } else if (actions && row.kind === 'folder' && !row.node.deleted) {
+        } else if (actions && row.kind === 'folder' && menuFor(row).some((item) => item.label === 'Rename folder')) {
           setBox({ kind: 'rename-folder', folder: row.node.path })
         } else {
           return
@@ -222,10 +234,15 @@ export function FileTree({
           row.kind === 'file' &&
           row.node.file.state !== 'deleted' &&
           !row.node.file.fixed &&
+          !row.node.file.image &&
           live.length > 1
         ) {
           actions.onDelete(row.node.file.id)
-        } else if (actions && row.kind === 'folder' && !row.node.deleted) {
+        } else if (
+          actions &&
+          row.kind === 'folder' &&
+          menuFor(row).some((item) => item.label === 'Delete folder' && !item.unavailable)
+        ) {
           actions.onDeleteFolder(row.node.path)
         } else {
           return
@@ -450,7 +467,6 @@ export interface NameBoxFieldProps {
  */
 export function NameBoxField({ box, files, actions, onDone, keepOnBlur, submitRef }: NameBoxFieldProps) {
   const folders = useMemo(() => folderPaths(files), [files])
-  const tree = useMemo(() => buildTree(files), [files])
   const renamed = box.kind === 'rename' ? files.find((f) => f.id === box.file) : undefined
   // a file's extension stays as it is: a page's .md is fixed at the end of the box
   const extension = box.kind === 'rename-folder' ? '' : renamed ? extensionOf(renamed.path) : EXTENSION
@@ -507,7 +523,8 @@ export function NameBoxField({ box, files, actions, onDone, keepOnBlur, submitRe
       return null
     }
     if (box.kind === 'rename-folder') {
-      const n = countIn(tree, box.folder)
+      // what moves: its pages and images, not one that wasn't uploaded or that the draft deletes
+      const n = files.filter((f) => f.path.startsWith(`${box.folder}/`) && !f.fixed && f.state !== 'deleted').length
       return typed === box.folder ? null : `Its ${n} file${n === 1 ? '' : 's'} move with it. Links to them are updated.`
     }
     const to = folderOf(path)
@@ -581,10 +598,4 @@ function extensionOf(path: string): string {
   const name = path.slice(path.lastIndexOf('/') + 1)
   const at = name.lastIndexOf('.')
   return at > 0 ? name.slice(at) : ''
-}
-
-function countIn(tree: FolderNode, folder: string): number {
-  const find = (node: FolderNode): FolderNode | null =>
-    node.path === folder ? node : node.folders.reduce<FolderNode | null>((hit, f) => hit ?? find(f), null)
-  return find(tree)?.count ?? 0
 }
