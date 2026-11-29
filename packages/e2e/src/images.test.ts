@@ -107,4 +107,30 @@ describe('images through the cli', () => {
     expect((await r.ideaf('pull')).out).toContain('kept      a.png')
     expect(new Uint8Array(await Bun.file(join(r.dir, 'a.png')).arrayBuffer())).toEqual(mine)
   })
+
+  test('an image renamed on the site is moved here by pull, from the draft or a version', async () => {
+    const r = await repo({ 'plan.md': '# Plan\n\n![a](pics/a.png)\n' })
+    await Bun.write(join(r.dir, 'pics/a.png'), await fixture('3x2.png'))
+    const { idea } = (await r.ideaf('start', '--title', 'Renamed', '--json')).json()
+    // another machine has it as it was
+    const other = await repo({})
+    expect((await other.ideaf('pull', '--idea', idea)).exit).toBe(0)
+
+    // renamed in the draft: its link is fixed with it
+    await api().changeDraft({ idea, changes: [{ kind: 'rename-image', path: 'pics/flow.png', was: 'pics/a.png' }] })
+    const pulled = await r.ideaf('pull')
+    expect(pulled.exit).toBe(0)
+    expect(pulled.out).toContain('pics/a.png → pics/flow.png')
+    expect(await Bun.file(join(r.dir, 'pics/a.png')).exists()).toBe(false)
+    expect(new Uint8Array(await Bun.file(join(r.dir, 'pics/flow.png')).arrayBuffer())).toEqual(await fixture('3x2.png'))
+    expect(await Bun.file(join(r.dir, 'plan.md')).text()).toContain('![a](pics/flow.png)')
+
+    // committed: the other machine, which never saw the draft, moves it too; an edited copy would be kept
+    await api().commitDraft({ idea })
+    expect(stored((await api().listImages({ idea })).images)).toEqual({ 'pics/flow.png': 'stored' })
+    const later = await other.ideaf('pull')
+    expect(later.out).toContain('pics/a.png → pics/flow.png')
+    expect(await Bun.file(join(other.dir, 'pics/a.png')).exists()).toBe(false)
+    expect(await Bun.file(join(other.dir, 'pics/flow.png')).exists()).toBe(true)
+  })
 })
