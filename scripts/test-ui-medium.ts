@@ -662,6 +662,8 @@ function imagesTeam(people: string[], siteAdmin: string): { team: TeamSeed; idea
 
 Each image here shows something different. The page holds each one's space before it loads, and its caption names the file and its size.
 
+What to try here: rename docs to handbook from its ⋯ in the tree. This page and its five images move together, so the links below stay as they're written, and the list of changes has it as one change with one Undo. The two images that weren't uploaded stay behind in docs/images, as there's nothing stored to move.
+
 A PNG:
 
 ![Three states, left to right](images/flow.png)
@@ -786,7 +788,7 @@ Until the draft's opened, the tree and the page are version 2's.
     files: {
       'tour.md': `# A folder of images only
 
-What to try here: screens/ holds images and nothing else, so it has no ⋯ in the tree. Open a screen from the tree: the picture, its size in bytes and pixels, and the pages that show it, this one.
+What to try here: screens/ holds images and nothing else, so its ⋯ in the tree makes a file in it or renames it, and has no Delete folder. Rename it to shots: its five images move, and this page's links follow. Each image's own ⋯ renames or moves it, with .png fixed after the name. Open a screen from the tree: the picture, its size in bytes and pixels, and the pages that show it, this one.
 
 ${[1, 2, 3, 4, 5].map((i) => `![Screen ${i}](screens/screen-${i}.png)`).join('\n\n')}
 `,
