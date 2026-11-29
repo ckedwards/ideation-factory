@@ -199,3 +199,131 @@ describe('an image its text links to already', () => {
     expect(await service.images(2)).toEqual([image('images/chart.png', H('c'))])
   })
 })
+
+describe('an image renamed in the draft', () => {
+  /** v2 with docs/images/a.png shown on docs/offline.md, and from notes.md too. */
+  async function shown() {
+    const made = await created()
+    const { service, write } = made
+    value(await write(stage('f1', 'a.png', H('a'))))
+    value(await write(link('images/a.png')))
+    value(
+      await write({
+        type: 'draft',
+        changes: [{ kind: 'insert', at: { end: 'f4' }, markdown: '![](docs/images/a.png)' }],
+      }),
+    )
+    value(await write({ type: 'commit' }))
+    expect((await service.images(2)).map((i) => i.path)).toContain('docs/images/a.png')
+    return made
+  }
+  const rename = (was: string, path: string) => ({ type: 'draft', changes: [{ kind: 'rename-image', path, was }] })
+  const sourceOf = async (service: IdeaService, file: string) =>
+    (await service.draft()).files.find((f) => f.file === file)!.content
+
+  test('is staged at its new path with the same bytes, and every link to it is fixed', async () => {
+    const { service, write } = await shown()
+    expect(value(await write(rename('docs/images/a.png', 'docs/images/flow.png')))).toEqual({
+      kind: 'draft',
+      keys: ['image:docs/images/flow.png'],
+    })
+    expect(await service.imageList('draft')).toMatchObject({
+      images: expect.arrayContaining([
+        { ...image('docs/images/flow.png', H('a')), staged: true, was: 'docs/images/a.png' },
+      ]),
+    })
+    expect(await sourceOf(service, 'f1')).toContain('![](images/flow.png)')
+    expect(await sourceOf(service, 'f4')).toContain('![](docs/images/flow.png)')
+    // committed: the version has it at its new path only, and the one before keeps the old
+    value(await write({ type: 'commit' }))
+    const paths = (await service.images(3)).map((i) => i.path)
+    expect(paths).toContain('docs/images/flow.png')
+    expect(paths).not.toContain('docs/images/a.png')
+    expect((await service.images(2)).map((i) => i.path)).toContain('docs/images/a.png')
+    expect(await service.images('draft')).toEqual([])
+  })
+
+  test('undone by its key, or renamed back: nothing’s left in the draft', async () => {
+    const { service, write } = await shown()
+    value(await write(rename('docs/images/a.png', 'shared/flow.png')))
+    expect(await sourceOf(service, 'f1')).toContain('![](../shared/flow.png)')
+    value(await write({ type: 'undraft', key: 'image:shared/flow.png' }))
+    expect(await service.images('draft')).toEqual([])
+    expect(await sourceOf(service, 'f1')).toContain('![](images/a.png)')
+    expect((await service.draft()).changes).toEqual([])
+    // renamed twice is one rename from where the version has it
+    value(await write(rename('docs/images/a.png', 'docs/images/b.png')))
+    value(await write(rename('docs/images/b.png', 'docs/images/c.png')))
+    expect(await service.imageList('draft')).toMatchObject({
+      images: expect.arrayContaining([
+        expect.objectContaining({ path: 'docs/images/c.png', was: 'docs/images/a.png' }),
+      ]),
+    })
+    value(await write(rename('docs/images/c.png', 'docs/images/a.png')))
+    expect(await service.images('draft')).toEqual([])
+  })
+
+  test('with its folder’s pages, in one write: the page’s own link stays, and others follow', async () => {
+    const { service, write } = await shown()
+    const before = await sourceOf(service, 'f1')
+    value(
+      await write({
+        type: 'draft',
+        changes: [
+          { kind: 'rename-file', file: 'f1', path: 'handbook/offline.md', was: 'docs/offline.md' },
+          { kind: 'rename-image', path: 'handbook/images/a.png', was: 'docs/images/a.png' },
+        ],
+      }),
+    )
+    expect(await sourceOf(service, 'f1')).toBe(before)
+    expect(await sourceOf(service, 'f4')).toContain('![](handbook/images/a.png)')
+    value(await write({ type: 'commit' }))
+    expect((await service.images(3)).map((i) => i.path)).toEqual(expect.arrayContaining(['handbook/images/a.png']))
+  })
+
+  test('refused: no image there, one that wasn’t uploaded, another type’s ending, a path that’s taken', async () => {
+    const { write } = await shown()
+    value(await write(stage('f1', 'b.png', H('b'))))
+    const refused = async (was: string, path: string) => {
+      const r = await write(rename(was, path))
+      return r.ok ? 'ok' : r.error.code
+    }
+    expect(await refused('docs/images/none.png', 'docs/images/x.png')).toBe('not_found')
+    // notes.md's images/chart.png was never uploaded: nothing's stored to move
+    expect(await refused('images/chart.png', 'images/graph.png')).toBe('not_found')
+    expect(await refused('docs/images/a.png', 'docs/images/a.jpg')).toBe('invalid')
+    expect(await refused('docs/images/a.png', 'docs/plan.md')).toBe('invalid')
+    expect(await refused('docs/images/a.png', 'docs/images/b.png')).toBe('exists')
+  })
+
+  test('one uploaded into the draft just moves; a new picture at a renamed path stays renamed', async () => {
+    const { service, write } = await shown()
+    value(await write(stage('f1', 'new.png', H('c'))))
+    value(await write(link('images/new.png')))
+    value(await write(rename('docs/images/new.png', 'docs/images/newer.png')))
+    expect(await service.images('draft')).toEqual([image('docs/images/newer.png', H('c'))])
+    expect(await sourceOf(service, 'f1')).toContain('![](images/newer.png)')
+    // the version's, renamed, then a new picture synced to its new path
+    value(await write(rename('docs/images/a.png', 'docs/images/flow.png')))
+    value(await write({ ...stage('f1', null, H('f')), path: 'docs/images/flow.png' }))
+    expect(await service.imageList('draft')).toMatchObject({
+      images: expect.arrayContaining([
+        { ...image('docs/images/flow.png', H('f')), staged: true, was: 'docs/images/a.png' },
+      ]),
+    })
+  })
+
+  test('comes back with a restore point, renamed as it was', async () => {
+    const { service, write } = await shown()
+    value(await write(rename('docs/images/a.png', 'docs/images/flow.png')))
+    const discarded = value(await write({ type: 'discard' })) as { point: number }
+    expect(await service.images('draft')).toEqual([])
+    value(await write({ type: 'restore', point: discarded.point }))
+    expect(await service.imageList('draft')).toMatchObject({
+      images: expect.arrayContaining([
+        expect.objectContaining({ path: 'docs/images/flow.png', was: 'docs/images/a.png' }),
+      ]),
+    })
+    expect(await sourceOf(service, 'f1')).toContain('![](images/flow.png)')
+  })
+})

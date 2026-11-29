@@ -21,6 +21,7 @@ import {
   createIdea,
   type FileOutline,
   type Idea,
+  type ImageMove,
   type LinkFix,
   linkFixes,
   outline,
@@ -53,8 +54,11 @@ export interface CoreRunner {
     files: Record<string, EditorBlock[]>,
     words?: MovedWords[],
   ): Promise<DraftChanges>
-  /** The block edits that keep links pointing where they did when `renames` are made together. */
-  linkFixes(key: string, idea: Idea, renames: Rename[]): Promise<LinkFix[]>
+  /**
+   * The block edits that keep links pointing where they did when `renames` are made together, with
+   * the images moved with them (`moves`).
+   */
+  linkFixes(key: string, idea: Idea, renames: Rename[], moves?: ImageMove[]): Promise<LinkFix[]>
   /** The commands that fix the links a batch's renames break, to go after its steps. */
   renameFixCommands(key: string, idea: Idea, steps: Command[]): Promise<Command[]>
   close(): Promise<void>
@@ -94,7 +98,7 @@ export function inProcessCore(): CoreRunner {
     suggestionSource: async (_key, idea, anchor) => suggestionSource(idea, anchor),
     buildDraft: async (_key, idea, comments, entries) => buildDraft(idea, comments, entries),
     draftChanges: async (_key, draft, files, words) => draftChanges(draft, files, words),
-    linkFixes: async (_key, idea, renames) => linkFixes(idea, renames),
+    linkFixes: async (_key, idea, renames, moves) => linkFixes(idea, renames, moves),
     renameFixCommands: async (_key, idea, steps) => renameFixCommands(idea, steps),
     close: async () => {},
   }
