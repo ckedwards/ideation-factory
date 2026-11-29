@@ -297,6 +297,28 @@ describe('an image renamed in the draft', () => {
     expect((await service.images(3)).map((i) => i.path)).toEqual(expect.arrayContaining(['handbook/images/a.png']))
   })
 
+  test('a folder’s rename undone, its image then its page, leaves the draft with no changes', async () => {
+    const { service, write } = await shown()
+    const before = [await sourceOf(service, 'f1'), await sourceOf(service, 'f4')]
+    const done = value(
+      await write({
+        type: 'draft',
+        changes: [
+          { kind: 'rename-file', file: 'f1', path: 'handbook/offline.md', was: 'docs/offline.md' },
+          { kind: 'rename-image', path: 'handbook/images/a.png', was: 'docs/images/a.png' },
+        ],
+      }),
+    ) as { keys: string[] }
+    // as the list of changes undoes a row: its changes, the last first
+    for (const key of [...done.keys].reverse()) {
+      value(await write({ type: 'undraft', key }))
+    }
+    const draft = await service.draft()
+    expect([draft.changes, draft.renamedImages]).toEqual([[], []])
+    expect([await sourceOf(service, 'f1'), await sourceOf(service, 'f4')]).toEqual(before)
+    expect(await service.images('draft')).toEqual([])
+  })
+
   test('refused: no image there, one that wasn’t uploaded, another type’s ending, a path that’s taken', async () => {
     const { write } = await shown()
     value(await write(stage('f1', 'b.png', H('b'))))
