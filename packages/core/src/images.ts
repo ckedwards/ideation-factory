@@ -40,10 +40,15 @@ export interface VersionImage {
   height: number | null
 }
 
-/** An image the Markdown refers to that isn't in the version, and why (too big, not an image we take, not found). */
+/**
+ * An image the Markdown refers to that isn't in the version, and why (too big, not an image we take,
+ * not found). `notFound` is one no file is known to be at: the repository has none there, or nobody
+ * named it. The others are files of the repository that couldn't be taken.
+ */
 export interface SkippedImage {
   path: string
   reason: string
+  notFound?: true
 }
 
 /** The names people know the types by, for what's said when one is refused. */
@@ -255,7 +260,8 @@ export const isSkipped = (image: VersionImageEntry): image is SkippedImage => 'r
 /**
  * A version's images: those its files' Markdown refers to, each once, in order, from the first of
  * `sources` that has its path (staged in the draft, then the version before, say). One nothing has
- * is skipped as not uploaded. Images nothing refers to any more are left out: older versions keep them.
+ * is skipped as not uploaded, and not found: nobody said a file's there. Images nothing refers to any
+ * more are left out: older versions keep them.
  */
 export function imagesOf(
   files: ReadonlyArray<{ path: string; source: string }>,
@@ -269,7 +275,7 @@ export function imagesOf(
         continue
       }
       const found = sources.map((source) => source.find((image) => image.path === path)).find(Boolean)
-      out.set(path, found ?? { path, reason: 'not uploaded' })
+      out.set(path, found ?? { path, reason: 'not uploaded', notFound: true })
     }
   }
   return [...out.values()]

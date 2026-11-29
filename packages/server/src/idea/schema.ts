@@ -63,7 +63,8 @@ export interface IdeaDB {
   version_files: { version: number; file: string; path: string; hash: string; bytes: number; unit_ids: string }
   /**
    * A version's images (docs: Image uploads): those its Markdown refers to, each stored by content hash
-   * with its type and pixel size, or, when it wasn't uploaded, why (`skipped`, with no hash)
+   * with its type and pixel size, or, when it wasn't uploaded, why (`skipped`, with no hash), and
+   * whether that's because no file is known to be at its path (`not_found`, 1 or 0)
    */
   version_images: {
     version: number
@@ -74,6 +75,7 @@ export interface IdeaDB {
     width: number | null
     height: number | null
     skipped: string | null
+    not_found: number
   }
   /** A version's commands, each with who made it (`authors`, Callers in JSON): who typed in its blocks, for a committed draft */
   steps: { version: number; step: number; command: string; addresses: string; authors: string }
@@ -223,7 +225,7 @@ export const IDEA_COLUMNS = {
   ],
   versions: ['number', 'parent', 'created_at', 'created_by', 'how', 'next_id', 'authors'],
   version_files: ['version', 'file', 'path', 'hash', 'bytes', 'unit_ids'],
-  version_images: ['version', 'path', 'hash', 'bytes', 'type', 'width', 'height', 'skipped'],
+  version_images: ['version', 'path', 'hash', 'bytes', 'type', 'width', 'height', 'skipped', 'not_found'],
   steps: ['version', 'step', 'command', 'addresses', 'authors'],
   comments: [
     'id',
@@ -325,6 +327,7 @@ const MIGRATIONS: Migration[] = [
       width INTEGER,
       height INTEGER,
       skipped TEXT,
+      not_found INTEGER NOT NULL DEFAULT 0 CHECK (not_found IN (0, 1)),
       PRIMARY KEY (version, path),
       CHECK ((hash IS NOT NULL AND bytes IS NOT NULL AND type IS NOT NULL AND skipped IS NULL)
         OR (hash IS NULL AND bytes IS NULL AND type IS NULL AND skipped IS NOT NULL))

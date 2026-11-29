@@ -28,6 +28,12 @@ describe('images through the cli', () => {
       'docs/images/flow.png': 'stored',
       'docs/images/missing.png': 'not found',
     })
+    // one the Markdown names that isn't in the repository is marked so: it's no file of the idea's
+    expect((await api().listImages({ idea })).images.find((i) => i.path === 'docs/images/missing.png')).toEqual({
+      path: 'docs/images/missing.png',
+      reason: 'not found',
+      notFound: true,
+    })
     // nothing changed: nothing to send
     expect((await r.ideaf('sync')).out).toContain('Nothing to sync.')
 

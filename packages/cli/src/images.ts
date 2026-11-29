@@ -15,10 +15,10 @@ import { readBytes, writeBytes } from './workspace.ts'
 /** An image the Markdown here refers to: its bytes and their hash, or why it can't be sent. */
 export type LocalImage =
   | { path: string; hash: string; bytes: Uint8Array<ArrayBuffer> }
-  | { path: string; reason: string }
+  | { path: string; reason: string; notFound?: true }
 
 /** What a sync names: each image by the hash of what was uploaded, or why it wasn't. */
-export type NamedImage = { path: string; hash: string } | { path: string; reason: string }
+export type NamedImage = { path: string; hash: string } | { path: string; reason: string; notFound?: true }
 
 /** The images these Markdown files refer to, read from disk, each once. */
 export async function localImages(
@@ -37,7 +37,7 @@ export async function localImages(
   for (const path of [...paths].sort()) {
     const bytes = await readBytes(ctx.ws, path)
     if (!bytes) {
-      out.push({ path, reason: 'not found' })
+      out.push({ path, reason: 'not found', notFound: true })
       continue
     }
     const checked = checkImage(path, bytes)

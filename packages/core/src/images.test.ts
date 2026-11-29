@@ -166,7 +166,7 @@ describe('a version’s images', () => {
     expect(imagesOf(files, [staged, before], imagePaths)).toEqual([
       image('docs/images/a.png', 'new'),
       image('docs/images/b.png', 'b'),
-      { path: 'images/c.png', reason: 'not uploaded' },
+      { path: 'images/c.png', reason: 'not uploaded', notFound: true },
     ])
   })
 
