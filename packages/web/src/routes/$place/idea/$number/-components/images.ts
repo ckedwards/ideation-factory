@@ -26,6 +26,11 @@ export const imagesQuery = (idea: string, which: number | 'draft') =>
   })
 
 export const isStored = (image: ListedImage): image is StoredImage => 'address' in image
+/**
+ * Whether an image is a file to list: stored, or one of the repository's that sync couldn't send. One
+ * no file is known to be at (a mistyped link, say) isn't: the tree matches the repository.
+ */
+export const isListedFile = (image: ListedImage): boolean => isStored(image) || !image.notFound
 
 /**
  * What each image address in a file shows, by the idea's images: a stored one's picture, with its name,
