@@ -171,6 +171,7 @@ function Overview() {
               id: `image:${image.path}`,
               path: image.path,
               href: links.files({ file: image.path }),
+              image: true,
               fixed: true,
               ...(isStored(image) ? {} : { notUploaded: image.reason }),
             })),

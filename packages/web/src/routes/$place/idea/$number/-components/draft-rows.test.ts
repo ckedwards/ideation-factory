@@ -1,7 +1,7 @@
 // The draft's changes as rows of the list of changes (draft-rows.ts).
 import { describe, expect, test } from 'bun:test'
 import type { DraftChange } from '@ideaf/core'
-import { type DraftChangeEntry, filesChanged, rowsOf } from './draft-rows.ts'
+import { type DraftChangeEntry, filesChanged, rowsOf, withImageRenames } from './draft-rows.ts'
 
 const riley = { user: 'riley', bot: null }
 let n = 0
@@ -20,6 +20,42 @@ describe('the rows', () => {
     const rows = rowsOf(entries, () => null, [])
     expect(labels(rows)).toEqual([entries[0]!.key, 'Renamed research to findings (2 files)'])
     expect(rows[1]!.keys).toEqual([entries[1]!.key, entries[2]!.key])
+  })
+
+  test('an image renamed with its folder is in the folder’s row; one renamed alone is a row of its own', () => {
+    const image = (was: string, path: string, at = 1) => ({ key: `image:${path}`, was, path, by: riley, at })
+    const asEntry = (i: ReturnType<typeof image>): DraftChangeEntry => ({
+      key: i.key,
+      change: { kind: 'rename-image', path: i.path, was: i.was },
+      by: i.by,
+      at: i.at,
+    })
+    const entries = [
+      rename('f2', 'docs/offline.md', 'handbook/offline.md'),
+      entry({ kind: 'delete-file', file: 'f9' }, 2),
+      entry({ kind: 'edit', id: 'b3', source: 'x', was: 'y' }, 3),
+    ]
+    const among = withImageRenames(
+      entries,
+      [image('docs/images/flow.png', 'handbook/images/flow.png'), image('shared/logo.svg', 'shared/mark.svg', 3)],
+      asEntry,
+    )
+    // beside the rename made with it, not after the changes made since; the other, last
+    expect(among.map((e) => e.key)).toEqual([
+      entries[0]!.key,
+      'image:handbook/images/flow.png',
+      entries[1]!.key,
+      entries[2]!.key,
+      'image:shared/mark.svg',
+    ])
+    const rows = rowsOf(among, () => 'gone.md', ['plan.md'])
+    expect(labels(rows)).toEqual([
+      'Renamed docs to handbook (2 files)',
+      entries[1]!.key,
+      entries[2]!.key,
+      'image:shared/mark.svg',
+    ])
+    expect(rows[0]!.keys).toEqual([entries[0]!.key, 'image:handbook/images/flow.png'])
   })
 
   test('renames made apart, or not of one folder, are a row each', () => {

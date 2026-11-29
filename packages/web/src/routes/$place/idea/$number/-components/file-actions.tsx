@@ -1,14 +1,18 @@
 // Making, renaming and deleting the idea's files from its Files tree (docs: Files in the browser):
 // each is a change to the draft, which a change from the tree opens, as Edit does. The server fixes
 // links to a file renamed or moved; a delete asks first, saying what it costs, and is restored from
-// its row until the draft is committed.
+// its row until the draft is committed. An image is renamed or moved the same way (its row's ID is
+// `image:` and its path), and a folder renamed takes its images with its pages, in one change, so the
+// links between them stay as written.
 import { useState } from 'react'
-import { type Idea, linkFixes, pathProblem } from '@ideaf/core'
+import { folderImageMoves, type Idea, type ImageMove, linkFixes } from '@ideaf/core'
 import { Button, Dialog, type FileTreeActions, folderOf } from '@ideaf/ui'
 import { useQueryClient } from '@tanstack/react-query'
 import { api } from '../../../../../api.ts'
 import { plural } from '../../../../../plural.ts'
 import type { Draft } from './editing.tsx'
+import { imagesQuery } from './images.ts'
+import { friendlyPathProblem, movedWords } from './file-words.ts'
 import { draftQuery } from './queries.ts'
 import type { Thread } from './view.ts'
 
@@ -26,6 +30,8 @@ export interface FileActionsArgs {
   showFile: (path: string) => void
   /** The path of the file shown. */
   shown: string | null
+  /** The paths of the images the tree can move, as it shows them now: a folder renamed takes them along. */
+  images: () => string[]
   onNote: (note: { message: string; action?: { label: string; onAction: () => void } } | null) => void
 }
 
@@ -49,7 +55,12 @@ export function useFileActions(args: FileActionsArgs): {
   const queryClient = useQueryClient()
   const [asking, setAsking] = useState<Asking | null>(null)
   const draft = args.draft ?? NO_DRAFT
-  const reread = () => queryClient.invalidateQueries({ queryKey: draftQuery(args.idea).queryKey, exact: true })
+  const reread = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: draftQuery(args.idea).queryKey, exact: true }),
+      // an image renamed is one of the draft's images, at its new path
+      queryClient.invalidateQueries({ queryKey: imagesQuery(args.idea, 'draft').queryKey, exact: true }),
+    ])
   const pathOf = (file: string) =>
     draft.files.find((f) => f.file === file)?.path ?? draft.deleted.find((d) => d.file === file)?.path ?? file
 
@@ -87,9 +98,9 @@ export function useFileActions(args: FileActionsArgs): {
     })),
     nextId: 0,
   })
-  /** How many links the renames fix, as the server will. */
-  const fixed = (renames: Array<{ file: string; path: string }>) =>
-    linkFixes(asIdea(), renames).reduce((n, f) => n + f.links, 0)
+  /** How many links the renames (and the images moved with them) fix, as the server will. */
+  const fixed = (renames: Array<{ file: string; path: string }>, moves: ImageMove[] = []) =>
+    linkFixes(asIdea(), renames, moves).reduce((n, f) => n + f.links, 0)
 
   const ask = (files: string[], title: string, confirm: string) => {
     const idea = asIdea()
@@ -133,6 +144,17 @@ export function useFileActions(args: FileActionsArgs): {
       }
     },
     onRename: async (file, path) => {
+      if (file.startsWith(IMAGE)) {
+        const was = file.slice(IMAGE.length)
+        const links = fixed([], [{ was, path }])
+        if (await send([{ kind: 'rename-image', path, was }])) {
+          args.onNote({ message: `Renamed to ${path}.${links > 0 ? ` ${plural(links, 'link')} updated.` : ''}` })
+          if (args.shown === was) {
+            args.showFile(path)
+          }
+        }
+        return
+      }
       const was = pathOf(file)
       const links = fixed([{ file, path }])
       if (await send([{ kind: 'rename-file', file, path, was }])) {
@@ -154,10 +176,15 @@ export function useFileActions(args: FileActionsArgs): {
     },
     onRenameFolder: async (folder, to) => {
       const renames = live(folder).map((f) => ({ file: f.file, path: `${to}/${f.path.slice(folder.length + 1)}` }))
-      const links = fixed(renames)
-      const changes = renames.map((r) => ({ kind: 'rename-file' as const, ...r, was: pathOf(r.file) }))
+      // its images go with its pages, in the one change
+      const moves = folderImageMoves(args.images(), folder, to)
+      const links = fixed(renames, moves)
+      const changes = [
+        ...renames.map((r) => ({ kind: 'rename-file' as const, ...r, was: pathOf(r.file) })),
+        ...moves.map((m) => ({ kind: 'rename-image' as const, ...m })),
+      ]
       if (await send(changes)) {
-        const moved = `${plural(renames.length, 'file')} moved`
+        const moved = movedWords(renames.length, moves.length)
         args.onNote({ message: `Renamed to ${to}. ${moved}${links > 0 ? `, ${plural(links, 'link')} updated` : ''}.` })
         if (args.shown?.startsWith(`${folder}/`)) {
           args.showFile(`${to}/${args.shown.slice(folder.length + 1)}`)
@@ -204,6 +231,9 @@ export function useFileActions(args: FileActionsArgs): {
 
 const NO_DRAFT: Pick<Draft, 'files' | 'deleted' | 'typing'> = { files: [], deleted: [], typing: [] }
 
+/** An image's row in the tree: its ID is this and its path. */
+const IMAGE = 'image:'
+
 function DeleteCosts({ asking }: { asking: Asking }) {
   const many = asking.files.length > 1
   return (
@@ -233,17 +263,4 @@ function DeleteCosts({ asking }: { asking: Asking }) {
   )
 }
 
-/** Why a file can't have a path, in words for the name box; null if it can. */
-export function friendlyPathProblem(path: string): string | null {
-  if (path.length > 512) {
-    return 'A path can be 512 characters at most'
-  }
-  const problem = pathProblem(path)
-  if (problem === null) {
-    return null
-  }
-  if (/\.md$/i.test(path)) {
-    return 'Use / between folders, and no empty, “.” or “..” names'
-  }
-  return 'Only Markdown pages can be made here'
-}
+export { friendlyPathProblem }
