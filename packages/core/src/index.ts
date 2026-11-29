@@ -15,6 +15,7 @@
 // - What a suggested edit replaces, and the command accepting it applies (suggest.ts)
 // - The link fixes renaming or moving files needs, and the images a file shows (links.ts)
 // - An idea's images: their types and pixel sizes, from their bytes (images.ts)
+// - Where a photo was taken, cut out of it before a browser uploads it (location.ts)
 
 export { applyBatch, type BatchResult, type Conflict, type ConflictReason, type StepResult } from './apply.ts'
 export { blocksOfSource, type DraftChanges, draftChanges, type EditorBlock, type MovedWords } from './changes.ts'
@@ -44,6 +45,7 @@ export {
   renameFixCommands,
 } from './links.ts'
 export { contentHash } from './hash.ts'
+export { withoutLocation } from './location.ts'
 export {
   checkImage,
   imageBytes,
