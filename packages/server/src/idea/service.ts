@@ -172,7 +172,8 @@ export const IdeaWrite = z.discriminatedUnion('type', [
    */
   z.strictObject({ type: z.literal('draft'), changes: z.array(DraftChangeSent).min(1).max(200) }),
   /** Takes a change out of the draft. */
-  z.strictObject({ type: z.literal('undraft'), key: z.string().min(1).max(64) }),
+  /** An image renamed is keyed by its path: `image:` and up to 512 characters. */
+  z.strictObject({ type: z.literal('undraft'), key: z.string().min(1).max(520) }),
   z.strictObject({ type: z.literal('discard') }),
   /** Brings the draft back as a restore point has it, on the latest version. */
   z.strictObject({ type: z.literal('restore'), point: z.number().int().positive() }),
