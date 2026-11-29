@@ -2636,6 +2636,11 @@ export class IdeaService {
       if (problem) {
         refuse(problem.startsWith('There’s already') ? 'exists' : 'invalid', `${move.path}: ${problem}`)
       }
+      // the version's image at that path, which the draft has moved already: it's renamed where it is now
+      const movedAway = staged.find((i) => i.was === move.was && i.path !== move.was)
+      if (movedAway && !staged.some((i) => i.path === move.was)) {
+        refuse('conflict', `${move.was} is renamed in the draft already, to ${movedAway.path}: rename that one`)
+      }
       const next = renameStaged(staged, stored, move)
       if (!next) {
         const skipped = before.some((i) => i.path === move.was && isSkipped(i))
