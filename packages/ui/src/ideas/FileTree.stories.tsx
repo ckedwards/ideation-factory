@@ -152,7 +152,7 @@ export const FolderMenu: Story = {
     await userEvent.click(canvas.getByRole('button', { name: 'research: actions' }))
     await expect(await screen.findByRole('menuitem', { name: 'New file here' })).toBeVisible()
     await expect(screen.getByRole('menuitem', { name: /Rename folder/ })).toBeVisible()
-    await expect(screen.getByRole('menuitem', { name: 'Delete folder' })).toBeVisible()
+    await expect(await screen.findByRole('menuitem', { name: 'Delete folder' })).toBeVisible()
   },
 }
 
@@ -277,29 +277,57 @@ export const Keys: Story = {
 
 /**
  * An idea's images, each a row in its folder with a picture's icon, so the tree matches what sync
- * pushed. No ⋯ on them, nor on a folder of images only, until renaming and deleting images is built.
- * One the repository has that wasn't uploaded (too big, say) is a row too, in gray, saying why.
+ * pushed. An image's ⋯ renames or moves it, with its ending fixed in the name box; it has no Delete,
+ * as it leaves when no page shows it. A folder of images only can take a file or be renamed, not
+ * deleted. One the repository has that wasn't uploaded (too big, say) is a row in gray, saying why,
+ * with nothing to do to it.
  */
 export const WithImages: Story = {
   args: {
     files: [
       file('f1', 'docs/offline.md'),
-      { ...file('i1', 'docs/images/sync-flow.png'), fixed: true },
-      { ...file('i2', 'docs/images/costs.png', { state: 'new' }), fixed: true },
-      {
-        ...file('i3', 'docs/images/walkthrough.png'),
+      file('i1', 'docs/images/sync-flow.png', { image: true }),
+      file('i2', 'docs/images/costs.png', { image: true, state: 'new' }),
+      file('i3', 'docs/images/walkthrough.png', {
+        image: true,
         fixed: true,
         notUploaded: 'walkthrough.png is 14.2 MB. This site takes images up to 10 MB.',
-      },
+      }),
+      // one no page shows any more: it goes with the commit, and there's nothing to restore
+      file('i4', 'docs/images/old.png', { image: true, fixed: true, state: 'deleted' }),
+      file('i5', 'screens/one.png', { image: true }),
       file('f2', 'notes.md'),
     ],
+    current: 'notes.md',
     closed: [],
   },
   play: async ({ canvas, userEvent }) => {
     await expect(canvas.getByRole('treeitem', { name: /^costs\.png ?, new/ })).toBeVisible()
-    await expect(canvas.queryByRole('button', { name: 'docs/images/sync-flow.png: actions' })).toBeNull()
-    await expect(canvas.queryByRole('button', { name: 'docs/images: actions' })).toBeNull()
-    await expect(canvas.getByRole('button', { name: 'docs/offline.md: actions' })).toBeInTheDocument()
+    // an image's menu: Rename, and nothing else
+    await userEvent.click(canvas.getByRole('button', { name: 'docs/images/sync-flow.png: actions' }))
+    await expect((await screen.findAllByRole('menuitem')).map((item) => item.textContent)).toEqual(['RenameF2'])
+    await userEvent.click(screen.getByRole('menuitem', { name: /Rename/ }))
+    // the name box: its whole path, with the ending fixed after it
+    const box = canvas.getByRole('textbox', { name: 'Rename docs/images/sync-flow.png' })
+    await expect(box).toHaveValue('docs/images/sync-flow')
+    await expect(canvas.getByText('.png', { selector: '.file-tree-extension' })).toBeVisible()
+    await userEvent.keyboard('{Escape}')
+    // a folder of images only: a file can be made in it and it can be renamed, not deleted
+    await userEvent.click(canvas.getByRole('button', { name: 'screens: actions' }))
+    await expect((await screen.findAllByRole('menuitem')).map((item) => item.textContent)).toEqual([
+      'New file here',
+      'Rename folderF2',
+    ])
+    await userEvent.keyboard('{Escape}')
+    // with a page in it, deleting it deletes the page
+    await userEvent.click(canvas.getByRole('button', { name: 'docs: actions' }))
+    await expect(await screen.findByRole('menuitem', { name: 'Delete folder' })).toBeVisible()
+    await userEvent.keyboard('{Escape}')
+    // Delete on an image does nothing: it has no Delete
+    const image = canvas.getByRole('treeitem', { name: /^sync-flow\.png/ })
+    image.focus()
+    await userEvent.keyboard('{Delete}')
+    await expect(screen.queryByRole('dialog')).toBeNull()
     // one that wasn't uploaded: said to a screen reader, and why in its tooltip; no ⋯, and F2 does nothing
     const absent = canvas.getByRole('treeitem', { name: /^walkthrough\.png ?, not uploaded/ })
     await expect(absent).toHaveClass('is-not-uploaded')
@@ -311,5 +339,8 @@ export const WithImages: Story = {
     absent.focus()
     await userEvent.keyboard('{F2}')
     await expect(canvas.queryByRole('textbox')).toBeNull()
+    // one the draft no longer shows: struck through, with no ⋯
+    await expect(canvas.getByRole('treeitem', { name: /^old\.png ?, deleted/ })).toHaveClass('is-deleted')
+    await expect(canvas.queryByRole('button', { name: 'docs/images/old.png: actions' })).toBeNull()
   },
 }

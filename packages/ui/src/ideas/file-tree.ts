@@ -29,7 +29,12 @@ export interface TreeFile {
   was?: string | null
   /** Open comments on it. */
   comments?: number
-  /** No ⋯ on its row: an image, until renaming and deleting images from the tree is built. */
+  /**
+   * An image, not a page: its row renames or moves it and never deletes it (it goes when no page shows
+   * it), and it doesn't count as one of the idea's pages.
+   */
+  image?: boolean
+  /** No ⋯ on its row: nothing can be done to it from here (an image that wasn't uploaded, say). */
   fixed?: boolean
   /** An image the repository has that wasn't uploaded, and why, as sync said it. */
   notUploaded?: string | null
