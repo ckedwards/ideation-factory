@@ -173,7 +173,12 @@ export function commentsCollection(idea: string, deps: CommentsDeps) {
         const connect = () => {
           const ws = deps.open(`/api/ideas/${encodeURIComponent(idea)}/live`)
           socket = ws
-          ws.onopen = () => void deps.token().then((token) => ws.send(JSON.stringify({ type: 'token', token })))
+          // signed out, there's no token to send: the page says so, and the socket opens again once signed in
+          ws.onopen = () =>
+            void deps.token().then(
+              (token) => ws.send(JSON.stringify({ type: 'token', token })),
+              () => ws.close(),
+            )
           ws.onmessage = async ({ data }) => {
             const event = LiveEvent.parse(JSON.parse(String(data)))
             if (event.type === 'ready') {
@@ -213,7 +218,13 @@ export function commentsCollection(idea: string, deps: CommentsDeps) {
         }
         connect()
         const refresh = setInterval(
-          () => void deps.token().then((token) => socket?.send(JSON.stringify({ type: 'token', token }))),
+          () =>
+            void deps.token().then(
+              (token) => socket?.send(JSON.stringify({ type: 'token', token })),
+              () => {
+                // signed out: the page says so; this socket's token runs out on its own
+              },
+            ),
           deps.tokenEveryMs ?? 30_000,
         )
         return () => {
