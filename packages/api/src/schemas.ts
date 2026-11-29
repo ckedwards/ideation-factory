@@ -1,9 +1,9 @@
 // Schemas shared by the operations. The server's handlers are typed by these,
 // so if what the server returns drifts from what's published, it doesn't compile.
-import { Batch, DraftChange } from '@ideaf/core'
+import { Batch, DraftChange, DraftChangeSent } from '@ideaf/core'
 import { z } from 'zod'
 
-export { Batch, DraftChange }
+export { Batch, DraftChange, DraftChangeSent }
 
 export const IdeaId = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/, 'an idea ID: lowercase letters, digits and dashes')
 export const FileId = z.string().regex(/^f[0-9]+$/)
