@@ -57,7 +57,8 @@ const ListedImage = z.union([
     /** Staged in the draft, not in the latest version yet (a draft's list only). */
     staged: z.boolean().optional(),
   }),
-  z.object({ path: z.string(), reason: z.string() }),
+  /** `notFound`: no file is known to be at the path (the repository has none, or nobody named it). */
+  z.object({ path: z.string(), reason: z.string(), notFound: z.literal(true).optional() }),
 ])
 const IdeaImages = z.object({
   /** The version listed; for the draft, the version it's on. */
@@ -256,14 +257,19 @@ export const operations = {
       overwriteDraft: z.boolean().optional(),
       /**
        * The images the Markdown refers to: each uploaded already (by hash, with upload_image's store mode;
-       * missing_images says which the idea lacks), or why it wasn't (too big, not found). They're the
-       * version's images, with the version before's for any the Markdown refers to and this doesn't name.
+       * missing_images says which the idea lacks), or why it wasn't (too big, not found; `notFound` for
+       * one with no file at its path). They're the version's images, with the version before's for any
+       * the Markdown refers to and this doesn't name.
        */
       images: z
         .array(
           z.union([
             z.strictObject({ path: z.string().min(1).max(512), hash: z.string().regex(/^[0-9a-f]{64}$/) }),
-            z.strictObject({ path: z.string().min(1).max(512), reason: z.string().min(1).max(500) }),
+            z.strictObject({
+              path: z.string().min(1).max(512),
+              reason: z.string().min(1).max(500),
+              notFound: z.literal(true).optional(),
+            }),
           ]),
         )
         .max(1000)

@@ -88,7 +88,11 @@ const ImageEntry = z.union([
     width: z.number().int().nonnegative().nullable(),
     height: z.number().int().nonnegative().nullable(),
   }),
-  z.strictObject({ path: z.string().min(1).max(512), reason: z.string().min(1).max(500) }),
+  z.strictObject({
+    path: z.string().min(1).max(512),
+    reason: z.string().min(1).max(500),
+    notFound: z.literal(true).optional(),
+  }),
 ])
 
 export const IdeaWrite = z.discriminatedUnion('type', [
@@ -2987,7 +2991,15 @@ export class IdeaService {
     return this.#newVersion(request, meta, latest, 'upload', ok.idea, ok.comments, [], [], {
       ...(write.gitHint ? { gitHint: write.gitHint } : {}),
       overwriteDraft: write.overwriteDraft === true,
-      ...(write.images ? { images: write.images } : {}),
+      ...(write.images
+        ? {
+            images: write.images.map((image): VersionImageEntry =>
+              'reason' in image
+                ? { path: image.path, reason: image.reason, ...(image.notFound ? { notFound: true } : {}) }
+                : image,
+            ),
+          }
+        : {}),
     })
   }
 
@@ -3686,7 +3698,7 @@ export class IdeaService {
       .execute()
     return rows.map((r) =>
       r.hash === null
-        ? { path: r.path, reason: r.skipped ?? 'not uploaded' }
+        ? { path: r.path, reason: r.skipped ?? 'not uploaded', ...(r.not_found ? { notFound: true as const } : {}) }
         : {
             path: r.path,
             hash: r.hash,
@@ -3805,8 +3817,16 @@ export class IdeaService {
     }
     for (const image of v.images) {
       const stored = isSkipped(image)
-        ? { hash: null, bytes: null, type: null, width: null, height: null, skipped: image.reason }
-        : { ...image, path: undefined, skipped: null }
+        ? {
+            hash: null,
+            bytes: null,
+            type: null,
+            width: null,
+            height: null,
+            skipped: image.reason,
+            not_found: image.notFound ? 1 : 0,
+          }
+        : { ...image, path: undefined, skipped: null, not_found: 0 }
       await tx
         .insertInto('version_images')
         .values({ ...stored, version: v.number, path: image.path })

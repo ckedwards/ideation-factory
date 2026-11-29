@@ -1113,13 +1113,13 @@ const notFound = (message: string): never => {
  * an image we take, its type matching its name, under the size limit), with their type and pixel size.
  */
 async function storedImages(
-  named: Array<{ path: string; hash: string } | { path: string; reason: string }>,
+  named: Array<{ path: string; hash: string } | { path: string; reason: string; notFound?: true | undefined }>,
 ): Promise<HandlerResult<VersionImageEntry[]>> {
   const { files, limits } = nodeDeps()
   const out: VersionImageEntry[] = []
   for (const image of named) {
     if ('reason' in image) {
-      out.push(image)
+      out.push({ path: image.path, reason: image.reason, ...(image.notFound ? { notFound: true } : {}) })
       continue
     }
     const bytes = await files.get(image.hash)

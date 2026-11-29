@@ -150,7 +150,7 @@ describe('listing an idea’s images', () => {
       externalImages: 'click',
       images: [
         { path: 'docs/images/flow.png', staged: true, width: 3, height: 2 },
-        { path: 'docs/images/gone.png', reason: 'not uploaded' },
+        { path: 'docs/images/gone.png', reason: 'not uploaded', notFound: true },
       ],
     })
     await riley.changeDraft({

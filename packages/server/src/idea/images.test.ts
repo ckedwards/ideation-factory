@@ -110,7 +110,32 @@ describe('an image put in the draft', () => {
 describe('a version’s images', () => {
   test('a new idea’s: those its Markdown shows, not uploaded yet', async () => {
     const { service } = await created()
-    expect(await service.images(1)).toEqual([{ path: 'images/chart.png', reason: 'not uploaded' }])
+    expect(await service.images(1)).toEqual([{ path: 'images/chart.png', reason: 'not uploaded', notFound: true }])
+  })
+
+  test('a sync’s images it couldn’t send keep why, and whether a file’s there at all', async () => {
+    const { service, write } = await created()
+    const both = 'Notes, with ![a chart](images/chart.png) and ![a photo](images/photo.jpg).\n'
+    value(
+      await write({
+        type: 'upload',
+        files: [{ file: 'f4', path: 'notes.md', content: both }],
+        force: true,
+        images: [
+          { path: 'images/chart.png', reason: 'is 14.2 MB, over this site’s 10 MB' },
+          { path: 'images/photo.jpg', reason: 'not found', notFound: true },
+        ],
+      }),
+    )
+    // too big is a file of the repository's; not found is no file
+    expect(await service.images(2)).toEqual([
+      { path: 'images/chart.png', reason: 'is 14.2 MB, over this site’s 10 MB' },
+      { path: 'images/photo.jpg', reason: 'not found', notFound: true },
+    ])
+    // and so they stay, carried to the next version with the links
+    value(await write({ type: 'draft', changes: [{ kind: 'insert', at: { start: 'f1' }, markdown: 'More.' }] }))
+    value(await write({ type: 'commit' }))
+    expect(await service.images(3)).toEqual(await service.images(2))
   })
 
   test('committing takes those the text shows; one it doesn’t is left out', async () => {
@@ -122,7 +147,7 @@ describe('a version’s images', () => {
     expect(value(await write({ type: 'commit' }))).toMatchObject({ version: 2 })
     expect(await service.images(2)).toEqual([
       image('docs/images/shown.png', H('a')),
-      { path: 'images/chart.png', reason: 'not uploaded' },
+      { path: 'images/chart.png', reason: 'not uploaded', notFound: true },
     ])
     // the draft starts again with none staged
     expect(await service.images('draft')).toEqual([])
