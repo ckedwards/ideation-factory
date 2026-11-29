@@ -84,6 +84,8 @@ export class DraftLive {
     // the browser knows it's offline before a socket finds out: closed now, and open again once it's back
     window.addEventListener('offline', this.#offline)
     window.addEventListener('online', this.#online)
+    // signed in again (session.ts): open again now, not at the next retry
+    window.addEventListener('ideaf:signed-in', this.#online)
   }
 
   #offline = () => {
@@ -253,6 +255,7 @@ export class DraftLive {
     this.#stopped = true
     window.removeEventListener('offline', this.#offline)
     window.removeEventListener('online', this.#online)
+    window.removeEventListener('ideaf:signed-in', this.#online)
     clearInterval(this.#refresh)
     clearInterval(this.#stillHere)
     clearTimeout(this.#retryTimer)
@@ -271,7 +274,18 @@ export class DraftLive {
     if (ws?.readyState !== WebSocket.OPEN) {
       return
     }
-    ws.send(JSON.stringify({ type: 'token', token: await this.#deps.token(), window: this.window }))
+    let token: string
+    try {
+      token = await this.#deps.token()
+    } catch {
+      // signed out: the page says so and typing is kept. A socket not yet in is closed (it tries again,
+      // and at once once signed in); one that's in keeps its token until it runs out
+      if (!this.#ready) {
+        ws.close()
+      }
+      return
+    }
+    ws.send(JSON.stringify({ type: 'token', token, window: this.window }))
   }
 
   #connect() {

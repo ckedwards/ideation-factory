@@ -1,0 +1,28 @@
+/* across the top of the page, under the app's bar: a warning, as the commit dialog's "still typing" is */
+.signed-out-bar {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  padding: var(--space-2) var(--space-4);
+  border-bottom: var(--hairline) solid color-mix(in srgb, var(--warn) 45%, transparent);
+  border-left: 4px solid var(--warn);
+  background: color-mix(in srgb, var(--warn) 12%, var(--surface));
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+}
+.signed-out-bar p {
+  flex: 1;
+  margin: 0;
+}
+.signed-out-bar strong {
+  font-weight: 600;
+}
+.signed-out-icon {
+  flex: none;
+  fill: none;
+  stroke: var(--warn);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}

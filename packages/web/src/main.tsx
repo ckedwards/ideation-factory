@@ -9,21 +9,27 @@ import { QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-qu
 import { createRouter, RouterProvider } from '@tanstack/react-router'
 import { RouterLink } from './link.tsx'
 import { routeTree } from './routeTree.gen.ts'
-import { signIn } from './session.ts'
+import { markSignedOut, SignedOut, tokenRefused } from './session.ts'
 import { savedTheme } from './theme.ts'
 
 const queryClient = new QueryClient({
-  // the session ended (signed out elsewhere, or marked inactive): sign in again
+  // the session may have ended (signed out elsewhere, the site's data reset): the page says so where it
+  // is (SignedOutBar), keeping what's on it; a refused token is checked first, as it may only be stale
   queryCache: new QueryCache({
     onError: (error) => {
-      if (error instanceof ApiError && error.code === 'unauthorized') {
-        signIn()
+      if (error instanceof SignedOut) {
+        markSignedOut()
+      } else if (error instanceof ApiError && error.code === 'unauthorized') {
+        tokenRefused()
       }
     },
   }),
   // the client already retries what's worth retrying (a dropped connection, a 503)
   defaultOptions: { queries: { retry: false, staleTime: 30_000 } },
 })
+
+// signed in again (in another tab, say): what's shown is read again, as it may have changed meanwhile
+window.addEventListener('ideaf:signed-in', () => void queryClient.invalidateQueries())
 
 const router = createRouter({
   routeTree,
