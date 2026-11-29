@@ -234,6 +234,18 @@ describe('an image renamed in the draft', () => {
     })
     expect(await sourceOf(service, 'f1')).toContain('![](images/flow.png)')
     expect(await sourceOf(service, 'f4')).toContain('![](docs/images/flow.png)')
+    // the draft says so beside its changes, which are the link fixes
+    const draft = await service.draft()
+    expect(draft.renamedImages).toEqual([
+      {
+        key: 'image:docs/images/flow.png',
+        path: 'docs/images/flow.png',
+        was: 'docs/images/a.png',
+        by: OWNER,
+        at: expect.any(Number),
+      },
+    ])
+    expect(draft.changes.map((c) => c.change.kind)).toEqual(['edit', 'edit'])
     // committed: the version has it at its new path only, and the one before keeps the old
     value(await write({ type: 'commit' }))
     const paths = (await service.images(3)).map((i) => i.path)
@@ -277,6 +289,10 @@ describe('an image renamed in the draft', () => {
     )
     expect(await sourceOf(service, 'f1')).toBe(before)
     expect(await sourceOf(service, 'f4')).toContain('![](handbook/images/a.png)')
+    // made at the same moment, so they read as one change: a folder renamed
+    const draft = await service.draft()
+    const rename = draft.changes.find((c) => c.change.kind === 'rename-file')!
+    expect(draft.renamedImages.map((i) => [i.path, i.at])).toEqual([['handbook/images/a.png', rename.at]])
     value(await write({ type: 'commit' }))
     expect((await service.images(3)).map((i) => i.path)).toEqual(expect.arrayContaining(['handbook/images/a.png']))
   })

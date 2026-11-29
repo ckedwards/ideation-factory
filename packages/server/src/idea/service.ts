@@ -2550,7 +2550,9 @@ export class IdeaService {
     const renames = named.flatMap((c) => (c.kind === 'rename-file' ? [{ file: c.file, path: c.path }] : []))
     const own = new Set(named.flatMap((c) => blocksNamed(c)))
     const gone = new Set(named.flatMap((c) => (c.kind === 'delete-file' ? [c.file] : [])))
-    const images = moves.length > 0 ? await this.#renamedImages(request.caller, latest.version, moves) : null
+    // one moment for the write: a folder's pages and images renamed together read as one change
+    const now = this.#now()
+    const images = moves.length > 0 ? await this.#renamedImages(request.caller, latest.version, moves, now) : null
     const fixes =
       renames.length > 0 || moves.length > 0
         ? (await this.#core.linkFixes(this.id, derived.built.idea, renames, moves))
@@ -2579,13 +2581,7 @@ export class IdeaService {
         refuse('conflict', `outdated: ${which}${problem}`, { problem, change: at[i]! })
       }
     }
-    const { fileChanges, keys: fileKeys } = foldFileChanges(
-      state.fileChanges,
-      named,
-      latest.idea,
-      request.caller,
-      this.#now(),
-    )
+    const { fileChanges, keys: fileKeys } = foldFileChanges(state.fileChanges, named, latest.idea, request.caller, now)
     const next = await this.#nextDraft(request, latest, state, derived, {
       files: built.files,
       suggestions: state.suggestions,
@@ -2620,6 +2616,7 @@ export class IdeaService {
     caller: Caller,
     version: number,
     moves: Array<{ was: string; path: string }>,
+    now: number,
   ): Promise<Array<IdeaDB['draft_images']>> {
     const rows = await this.#db.selectFrom('draft_images').selectAll().orderBy('path').execute()
     const before = await this.#versionImages(version)
@@ -2650,11 +2647,10 @@ export class IdeaService {
       }
       staged = next!
     }
-    // who staged each, and when: kept for one that only moved, the caller's for one staged by this
+    // who staged each, and when: as it was for one this leaves where it is, the caller's now for one it moves
     const by = JSON.stringify(caller)
-    const now = this.#now()
     return staged.map((image) => {
-      const kept = rows.find((r) => r.hash === image.hash && (r.path === image.path || r.was === image.was))
+      const kept = rows.find((r) => r.path === image.path && r.hash === image.hash)
       return { ...image, by: kept?.by ?? by, at: kept?.at ?? now }
     })
   }
@@ -3559,8 +3555,22 @@ export class IdeaService {
     const pending = new Set(
       (await this.#db.selectFrom('comments').select('id').where('pending', 'is not', null).execute()).map((r) => r.id),
     )
+    const renamed = await this.#db
+      .selectFrom('draft_images')
+      .select(['path', 'was', 'by', 'at'])
+      .where('was', 'is not', null)
+      .orderBy('path')
+      .execute()
     return {
       version: latest.version,
+      // images it renames or moves: not changes to the text, so they're beside them; undone by their key
+      renamedImages: renamed.map((r) => ({
+        key: `image:${r.path}`,
+        path: r.path,
+        was: r.was!,
+        by: JSON.parse(r.by) as Caller,
+        at: r.at,
+      })),
       changes: entries.map((e) => ({
         key: e.key,
         change: e.change,
