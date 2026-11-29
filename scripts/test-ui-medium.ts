@@ -655,7 +655,8 @@ function imagesTeam(people: string[], siteAdmin: string): { team: TeamSeed; idea
     by: admin!,
     team: 'images',
     title: 'Images: each kind, and each way one isn’t shown',
-    description: 'PNG, JPEG, GIF, WebP and SVG; one never uploaded; another site’s; one up a folder; one by reference.',
+    description:
+      'PNG, JPEG, GIF, WebP and SVG; two sync couldn’t send; one never there; another site’s; one up a folder; one by reference.',
     files: {
       'docs/gallery.md': `# Each kind, and each way one isn't shown
 
@@ -687,7 +688,13 @@ By reference (\`![…][flow]\` and a definition at the bottom):
 
 ![The flow again][flow]
 
-Never uploaded: shows why, in its place:
+In the repository, but sync couldn't send it: each shows why in its place, and is a gray row in the tree that says why too. Open one from the tree to see why, and this page as the one that uses it:
+
+![A walkthrough, too big](images/walkthrough.png)
+
+![A photo named as a PNG](images/mislabeled.png)
+
+Never uploaded, with no file there at all (a mistyped link, say): shows why in its place, and has no row in the tree:
 
 ![A chart nobody uploaded](images/missing-chart.png)
 
@@ -705,6 +712,10 @@ From another site: shown only after a click, so that site can't see who reads th
       'docs/images/card.webp': 'card.webp',
       'docs/images/scripted.svg': 'scripted.svg',
       'shared/logo.svg': 'logo.svg',
+    },
+    imagesNotUploaded: {
+      'docs/images/walkthrough.png': 'walkthrough.png is 14.2 MB. This site takes images up to 10 MB.',
+      'docs/images/mislabeled.png': 'is a JPEG image, but its name ends as a PNG one',
     },
     discussion: [
       {
