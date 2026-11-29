@@ -605,6 +605,7 @@
 }
 /* an image: drawn as the page draws it (images.ts); selected, outlined, with its bar under it */
 .md-editor-surface .md-editor-image {
+  position: relative;
   display: block;
   margin: var(--space-2) 0;
 }
@@ -624,12 +625,30 @@
   font-family: var(--font-ui);
 }
 .md-editor-surface .md-image-bar:not(:empty) {
-  margin-top: var(--space-2);
+  /* floats just under the image, over the text below: the page doesn't move when it opens */
+  position: absolute;
+  bottom: calc(var(--space-2) * -1);
+  left: var(--space-2);
+  right: var(--space-2);
+  z-index: 3;
+  transform: translateY(100%);
   padding: var(--space-1) var(--space-2);
   border: var(--hairline) solid var(--rule-strong);
   border-radius: var(--radius);
   background: var(--surface);
   box-shadow: var(--shadow);
+}
+.md-editor-surface .md-image-description-label {
+  display: flex;
+  flex: 1 1 18rem;
+  gap: var(--space-2);
+  align-items: center;
+  min-width: 0;
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+}
+.md-editor-surface .md-image-description-label > span {
+  cursor: help;
 }
 .md-editor-surface .md-image-description {
   flex: 1 1 14rem;

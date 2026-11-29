@@ -1,8 +1,8 @@
 // An image in the page editor (docs: Image uploads, On the page and in the editor): drawn as the page
 // draws it (MarkdownImage), in place of Milkdown's bare <img>: the picture with its caption, its space
 // held from its pixel size so the text below doesn't jump; why one wasn't uploaded; another site's under
-// the site's rule. Selected, a small bar under it: Description (its alt text, asked for, never guessed
-// from the file name), Replace (another file, uploaded under a new name, so nothing changes under a
+// the site's rule. Selected, a small bar floats just under it, taking no room in the page: Description
+// (its alt text, named as such, asked for, never guessed from the file name), Replace (another file, uploaded under a new name, so nothing changes under a
 // co-editor's feet) and Delete.
 //
 // The drawing is the view's alone: the document holds the image as Markdown does, its address and alt.
@@ -60,11 +60,17 @@ export function imageView(
     }
 
     const drawBar = () => {
+      // named as the image's description (its alt text): what a screen reader says, and what shows if it can't load
+      const label = document.createElement('label')
+      label.className = 'md-image-description-label'
+      const words = document.createElement('span')
+      words.textContent = 'Description'
+      words.title = 'The image’s alt text: read out to people who can’t see it, and shown if it can’t load'
       const description = document.createElement('input')
       description.className = 'md-image-description'
       description.type = 'text'
-      description.placeholder = 'Describe the image'
-      description.setAttribute('aria-label', 'Description, for people who can’t see the image')
+      description.placeholder = 'What the image shows, for people who can’t see it'
+      label.append(words, description)
       description.value = (node.attrs['alt'] as string) ?? ''
       const keep = () => {
         if (description.value !== node.attrs['alt']) {
@@ -112,7 +118,7 @@ export function imageView(
           }
         }),
       )
-      bar.replaceChildren(description, ...buttons)
+      bar.replaceChildren(label, ...buttons)
     }
 
     // a click on the picture (or what's said in its place) selects it, for its bar
