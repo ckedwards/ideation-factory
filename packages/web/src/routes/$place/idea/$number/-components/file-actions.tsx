@@ -3,7 +3,8 @@
 // links to a file renamed or moved; a delete asks first, saying what it costs, and is restored from
 // its row until the draft is committed. An image is renamed or moved the same way (its row's ID is
 // `image:` and its path), and a folder renamed takes its images with its pages, in one change, so the
-// links between them stay as written.
+// links between them stay as written. One that wasn't uploaded has nothing stored to move: it stays,
+// its links pointing back to it, and the rename asks first, naming it.
 import { useState } from 'react'
 import { folderImageMoves, type Idea, type ImageMove, linkFixes } from '@ideaf/core'
 import { Button, Dialog, type FileTreeActions, folderOf } from '@ideaf/ui'
@@ -32,6 +33,8 @@ export interface FileActionsArgs {
   shown: string | null
   /** The paths of the images the tree can move, as it shows them now: a folder renamed takes them along. */
   images: () => string[]
+  /** The images the draft's pages show that weren't uploaded, and why: a folder renamed leaves them. */
+  notUploaded: () => Array<{ path: string; reason: string }>
   onNote: (note: { message: string; action?: { label: string; onAction: () => void } } | null) => void
 }
 
@@ -47,13 +50,21 @@ interface Asking {
   confirm: string
 }
 
-/** The tree's actions on the draft, and the dialog a delete asks in. */
+/** A folder's rename, asked about first: the images it leaves behind, as they weren't uploaded. */
+interface Renaming {
+  folder: string
+  to: string
+  left: Array<{ path: string; reason: string }>
+}
+
+/** The tree's actions on the draft, and the dialogs a delete, or a rename that leaves images, asks in. */
 export function useFileActions(args: FileActionsArgs): {
   actions: FileTreeActions | undefined
   dialog: React.ReactNode
 } {
   const queryClient = useQueryClient()
   const [asking, setAsking] = useState<Asking | null>(null)
+  const [renaming, setRenaming] = useState<Renaming | null>(null)
   const draft = args.draft ?? NO_DRAFT
   const reread = () =>
     Promise.all([
@@ -136,6 +147,24 @@ export function useFileActions(args: FileActionsArgs): {
   const live = (folder: string) =>
     draft.files.filter((f) => f.path.startsWith(`${folder}/`)).map((f) => ({ file: f.file, path: f.path }))
 
+  const renameFolder = async (folder: string, to: string) => {
+    const renames = live(folder).map((f) => ({ file: f.file, path: `${to}/${f.path.slice(folder.length + 1)}` }))
+    // its images go with its pages, in the one change
+    const moves = folderImageMoves(args.images(), folder, to)
+    const links = fixed(renames, moves)
+    const changes = [
+      ...renames.map((r) => ({ kind: 'rename-file' as const, ...r, was: pathOf(r.file) })),
+      ...moves.map((m) => ({ kind: 'rename-image' as const, ...m })),
+    ]
+    if (await send(changes)) {
+      const moved = movedWords(renames.length, moves.length)
+      args.onNote({ message: `Renamed to ${to}. ${moved}${links > 0 ? `, ${plural(links, 'link')} updated` : ''}.` })
+      if (args.shown?.startsWith(`${folder}/`)) {
+        args.showFile(`${to}/${args.shown.slice(folder.length + 1)}`)
+      }
+    }
+  }
+
   const actions: FileTreeActions = {
     pathProblem: friendlyPathProblem,
     onCreate: async (path) => {
@@ -174,22 +203,13 @@ export function useFileActions(args: FileActionsArgs): {
         void undo([change])
       }
     },
-    onRenameFolder: async (folder, to) => {
-      const renames = live(folder).map((f) => ({ file: f.file, path: `${to}/${f.path.slice(folder.length + 1)}` }))
-      // its images go with its pages, in the one change
-      const moves = folderImageMoves(args.images(), folder, to)
-      const links = fixed(renames, moves)
-      const changes = [
-        ...renames.map((r) => ({ kind: 'rename-file' as const, ...r, was: pathOf(r.file) })),
-        ...moves.map((m) => ({ kind: 'rename-image' as const, ...m })),
-      ]
-      if (await send(changes)) {
-        const moved = movedWords(renames.length, moves.length)
-        args.onNote({ message: `Renamed to ${to}. ${moved}${links > 0 ? `, ${plural(links, 'link')} updated` : ''}.` })
-        if (args.shown?.startsWith(`${folder}/`)) {
-          args.showFile(`${to}/${args.shown.slice(folder.length + 1)}`)
-        }
+    onRenameFolder: (folder, to) => {
+      const left = args.notUploaded().filter((i) => i.path.startsWith(`${folder}/`))
+      if (left.length > 0) {
+        setRenaming({ folder, to, left })
+        return
       }
+      void renameFolder(folder, to)
     },
     onDeleteFolder: (folder) => {
       const files = live(folder).map((f) => f.file)
@@ -226,7 +246,42 @@ export function useFileActions(args: FileActionsArgs): {
       {asking && <DeleteCosts asking={asking} />}
     </Dialog>
   )
-  return { actions: args.draft ? actions : undefined, dialog }
+  const renameDialog = (
+    <Dialog
+      open={renaming !== null}
+      title={renaming ? `Rename ${renaming.folder} to ${renaming.to}?` : ''}
+      onClose={() => setRenaming(null)}
+      footer={
+        <>
+          <Button variant="ghost" onClick={() => setRenaming(null)}>
+            Cancel
+          </Button>
+          <Button
+            variant="primary"
+            onClick={() => {
+              setRenaming(null)
+              if (renaming) {
+                void renameFolder(renaming.folder, renaming.to)
+              }
+            }}
+          >
+            Rename folder
+          </Button>
+        </>
+      }
+    >
+      {renaming && <LeftBehind renaming={renaming} />}
+    </Dialog>
+  )
+  return {
+    actions: args.draft ? actions : undefined,
+    dialog: (
+      <>
+        {dialog}
+        {renameDialog}
+      </>
+    ),
+  }
 }
 
 const NO_DRAFT: Pick<Draft, 'files' | 'deleted' | 'typing'> = { files: [], deleted: [], typing: [] }
@@ -256,6 +311,26 @@ function DeleteCosts({ asking }: { asking: Asking }) {
         {asking.typing.map((t) => (
           <li key={`${t.name}/${t.path}`}>
             {t.name} is typing in {many ? t.path : 'it'} now.
+          </li>
+        ))}
+      </ul>
+    </>
+  )
+}
+
+function LeftBehind({ renaming }: { renaming: Renaming }) {
+  const many = renaming.left.length > 1
+  return (
+    <>
+      <p className="edit-panel-lead">
+        {many ? 'These images weren’t' : 'This image wasn’t'} uploaded, so there’s nothing here to move:{' '}
+        {many ? 'they stay' : 'it stays'} in {renaming.folder}, and the links to {many ? 'them' : 'it'} point there.
+      </p>
+      <ul className="file-rename-left">
+        {renaming.left.map((image) => (
+          <li key={image.path}>
+            {/* as the page says it in the image's place: its name, then why */}
+            {image.path} · {image.reason}
           </li>
         ))}
       </ul>
