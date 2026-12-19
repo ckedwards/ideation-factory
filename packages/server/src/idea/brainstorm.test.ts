@@ -552,3 +552,84 @@ describe('comments in a brainstorm', () => {
     })
   })
 })
+
+describe('a brainstorm’s paragraphs keep their IDs, so comments stay on them', () => {
+  const say = (anchor: unknown) => ({ type: 'comment', version: 0, anchor, body: 'Hm.' })
+
+  test('when a paragraph is added on an earlier page through the API', async () => {
+    const { service: s, write } = await brainstorm()
+    const notes = await blockOf(s, 'Notes.')
+    const fox = await blockOf(s, 'The quick')
+    value(await write(say({ kind: 'block', block: notes }), MAYA))
+    value(
+      await write({ type: 'draft', changes: [{ kind: 'insert', at: { after: fox }, markdown: 'A new paragraph.' }] }),
+    )
+    expect(await blockOf(s, 'Notes.')).toBe(notes)
+    expect((await s.comments())[0]).toMatchObject({
+      state: 'exact',
+      anchor: { kind: 'block', file: 'f2', block: notes },
+    })
+  })
+
+  test('when a paragraph before it is deleted: a comment on that one is outdated, not moved', async () => {
+    const { service: s, write } = await brainstorm()
+    const notes = await blockOf(s, 'Notes.')
+    const fox = await blockOf(s, 'The quick')
+    value(await write(say({ kind: 'block', block: fox }), MAYA))
+    value(await write(say({ kind: 'block', block: notes }), MAYA))
+    value(await write({ type: 'draft', changes: [{ kind: 'delete', id: fox, was: 'The quick brown fox.' }] }))
+    expect(
+      (await s.comments()).map((c) => [c.id, c.state, c.anchor && 'block' in c.anchor ? c.anchor.block : null]),
+    ).toEqual([
+      ['c1', 'outdated', null],
+      ['c2', 'exact', notes],
+    ])
+  })
+
+  test('when a paragraph is typed before it in the editor', async () => {
+    const { service: s, write } = await brainstorm()
+    const fox = await blockOf(s, 'The quick')
+    value(await write(say({ kind: 'words', block: fox, quote: 'brown' }), MAYA))
+    const { pageDocument, Transform } = await import('@ideaf/ui/editor/model')
+    const { schema } = await pageDocument(PLAN, [])
+    const opened = (await s.openDraftFile('f1'))!
+    const doc = schema.nodeFromJSON(opened.doc)
+    // a new paragraph after the heading, before the fox
+    const tr = new Transform(doc).insert(
+      doc.child(0).nodeSize,
+      schema.nodes.paragraph!.create(null, schema.text('First.')),
+    )
+    const sent = await s.typing({
+      file: 'f1',
+      version: opened.version,
+      steps: tr.steps.map((step) => step.toJSON()),
+      client: 'c1',
+      caller: OWNER,
+    })
+    expect(sent.result).toMatchObject({ kind: 'taken' })
+    expect((await s.draft()).files[0]!.content).toBe('# Plan\n\nFirst.\n\nThe quick brown fox.\n')
+    expect(await blockOf(s, 'The quick')).toBe(fox)
+    expect((await s.comments())[0]).toMatchObject({ state: 'exact', anchor: { quote: 'brown', start: 22 } })
+  })
+
+  test('a comment outdated when it becomes an idea lists as outdated in version 1, with nowhere it was', async () => {
+    const { service: s, write } = await brainstorm()
+    const notes = await blockOf(s, 'Notes.')
+    value(await write(say({ kind: 'block', block: notes }), MAYA))
+    value(await write(say({ kind: 'words', block: notes, quote: 'Notes' }), MAYA))
+    value(await write({ type: 'draft', changes: [{ kind: 'delete', id: notes, was: 'Notes.' }] }))
+    value(await write({ type: 'commit' }))
+    expect((await s.comments(1)).map((c) => [c.id, c.state, c.anchor, c.lastVersion, c.lastAnchor])).toEqual([
+      ['c1', 'outdated', null, null, null],
+      ['c2', 'outdated', null, null, null],
+    ])
+    expect(await s.comments()).toHaveLength(2)
+  })
+
+  test('new text can’t be given IDs by a client', async () => {
+    const { write } = await brainstorm()
+    expect(
+      await write({ type: 'draft', changes: [{ kind: 'insert', at: { end: 'f1' }, markdown: 'More.', ids: ['b90'] }] }),
+    ).toMatchObject({ ok: false, error: { code: 'invalid' } })
+  })
+})

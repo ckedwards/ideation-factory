@@ -462,6 +462,12 @@ function versioned(comments: DraftComment[]): Comment[] {
   return comments.filter((c): c is Comment => !isLoose(c))
 }
 
+/** New text, without the IDs it keeps from the draft's documents. */
+function withoutIds(change: Extract<DraftChange, { kind: 'insert' }>): DraftChange {
+  const { ids: _, ...rest } = change
+  return rest
+}
+
 /** When a suggestion was decided: in a version, or in the brainstorm, which had none. */
 function decidedIn(decision: Decision): string {
   return decision.version === null ? 'in the brainstorm' : `in v${decision.version}`
@@ -2779,6 +2785,9 @@ export class IdeaService {
     if (changes.some((c) => c.kind === 'create-file' && c.file !== undefined)) {
       refuse('invalid', 'a new file takes the ID the server gives it: leave out file')
     }
+    if (changes.some((c) => c.kind === 'insert' && c.ids !== undefined)) {
+      refuse('invalid', 'new text takes the IDs the server gives it: leave out ids')
+    }
     await this.#requireMeta()
     const { latest, state, derived } = await this.#draftNow(request.caller)
     // a new file's ID: after every ID the latest version, and the draft, has given
@@ -3752,6 +3761,8 @@ export class IdeaService {
           .select((eb) => ['comment', eb.fn.max('version').as('version')])
           .where('state', '!=', 'outdated')
           .where('version', '<=', v)
+          // a brainstorm's places (version 0) are in its draft, which isn't kept: never a version to show
+          .where('version', '>', 0)
           .groupBy('comment')
           .execute()
       ).map((r) => [r.comment, Number(r.version)]),
@@ -3768,6 +3779,7 @@ export class IdeaService {
               .where('comment', 'in', outdated)
               .where('state', '!=', 'outdated')
               .where('version', '<=', v)
+              .where('version', '>', 0)
               .execute()
           )
             .filter((a) => a.anchor !== null && Number(a.version) === last.get(a.comment))
@@ -3883,7 +3895,8 @@ export class IdeaService {
       })),
       changes: entries.map((e) => ({
         key: e.key,
-        change: e.change,
+        // the IDs new text keeps are the server's own: a change read here can be sent back as it is
+        change: e.change.kind === 'insert' && e.change.ids ? withoutIds(e.change) : e.change,
         by: e.by,
         at: e.at,
         authors: e.authors,
