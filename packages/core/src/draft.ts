@@ -26,6 +26,7 @@ import { z } from 'zod'
 import { type Command, Position, TextPlace } from './batch.ts'
 import { blockEdit } from './edit.ts'
 import { worse } from './follow.ts'
+import { type DraftComment, isLoose, placeDraftComments } from './draft-comments.ts'
 import type { Anchor, AnchorState, Comment, CommentOutcome, Idea } from './idea.ts'
 import { parseMarkdown, type UnitKind } from './markdown.ts'
 import { suggestionCommand } from './suggest.ts'
@@ -131,8 +132,13 @@ export interface BuiltDraft {
   comments: CommentOutcome[]
 }
 
-/** The draft on `base`, the latest version, with its open comments. */
-export function buildDraft(base: Idea, comments: Comment[], entries: DraftEntry[]): BuiltDraft {
+/**
+ * The draft on `base`, the latest version, with its open comments. In an idea with no version, its
+ * comments are loose: each is placed in the draft once it's built (draft-comments.ts).
+ */
+export function buildDraft(base: Idea, all: DraftComment[], entries: DraftEntry[]): BuiltDraft {
+  const comments = all.filter((c): c is Comment => !isLoose(c))
+  const loose = all.filter(isLoose)
   const problems: Record<string, string> = {}
   const commands: Command[] = []
   const owners: string[] = []
@@ -224,11 +230,14 @@ export function buildDraft(base: Idea, comments: Comment[], entries: DraftEntry[
     owners,
     deleted,
     problems,
-    comments: comments.map((c) => ({
-      id: c.id,
-      state: states.get(c.id) ?? 'exact',
-      anchor: anchors.get(c.id) ?? null,
-    })),
+    comments: [
+      ...comments.map((c) => ({
+        id: c.id,
+        state: states.get(c.id) ?? 'exact',
+        anchor: anchors.get(c.id) ?? null,
+      })),
+      ...placeDraftComments(idea, loose),
+    ],
   }
 }
 
