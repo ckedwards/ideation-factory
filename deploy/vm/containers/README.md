@@ -72,10 +72,6 @@ sudo docker compose up -d engine                 # every machine; Rivet wants th
 sudo docker compose up -d app directory          # then one machine at a time
 ```
 
-## RivetKit's fix, for sustained load
-
-The [native install's `--rivetkit-fix`](../README.md#rivetkits-fix-for-sustained-load) is an image here: set `IDEAF_APP_IMAGE=ghcr.io/ckedwards/ideation-factory/app-bench` in `.env`. It's the same build as the app with RivetKit's native module swapped for the fixed one. It's published for a release when the RivetKit fix workflow has built the module for that release's RivetKit.
-
 ## What's set, and why
 
 - **The host's network:** the engine advertises this machine's private address to the others (`api_peer.advertise_address`), and the app reaches it on `127.0.0.1:6420`, as natively. So 6420 and 6421 listen on the machine itself: keep them private with its firewall, as the native install's guide says.
