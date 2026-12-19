@@ -85,7 +85,7 @@ On k3s across the Frankfurt deployment's machines first (`packages/load/DEPLOYME
 ## Risks
 
 - **Engines and addresses:** if an engine's identity is tied to its address, a StatefulSet pod rescheduled elsewhere, or a replaced engine, may confuse the cluster's storage; this is the experiment most likely to change the design.
-- **Rivet's open bugs** apply here as anywhere: actors stuck after a node's loss (rivet-dev/rivet#5957, seen on 3.0.6) and damaged databases after engine restarts under load (Frankfurt, not reported). Kubernetes restarts things more often than VMs do, so it may meet them more.
+- **Rivet's open bugs** apply here as anywhere: damaged databases after engine restarts under load (Frankfurt, not reported). Actors stuck after a node's loss (rivet-dev/rivet#5957, seen on 3.0.6) are fixed in 3.1.2. Kubernetes restarts things more often than VMs do, so it may meet them more.
 - **Managed clusters differ:** node images, their limits, and what workload identity the engine's and the app's S3 clients accept.
 - **Many small app pods** cost memory per pod (about 100 MB idle), and more connections to the engines.
 

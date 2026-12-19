@@ -16,7 +16,7 @@ Three parts do the work, and they scale differently:
 
 | Setting | Default | When to change it |
 |---|---|---|
-| `directory.calls` | 4 | How many calls each app node sends the directory at once. Keep it at 4 on RivetKit releases without the fix for rivet-dev/rivet#5991 (3.0.6 and 3.1.1 have the bug). There, more calls at once make the directory slower, not faster: at 64 in flight, a write cost 372 ms of CPU instead of 6 ms. Once RivetKit includes the fix, 16 lets reads wait less (10 ms instead of 43 ms during bulk writes). The limit is per app node, so it holds back less with each node added: on three nodes, under steady writes (a bulk import, say), the directory still slowed from about 40 writes a second to 5 within half an hour. Sustained load on the directory needs a RivetKit with the fix. |
+| `directory.calls` | 4 | How many calls each app node sends the directory at once. It's 4 for RivetKit releases without the fix for rivet-dev/rivet#5991 (3.0.6 and 3.1.1 have the bug). There, more calls at once make the directory slower, not faster: at 64 in flight, a write cost 372 ms of CPU instead of 6 ms. The limit is per app node, so it holds back less with each node added: on three nodes, under steady writes (a bulk import, say), the directory still slowed from about 40 writes a second to 5 within half an hour. RivetKit 3.1.2 and later have the fix, and the app runs on 3.1.4: with the fix, 16 lets reads wait less (10 ms instead of 43 ms during bulk writes). The default stays at 4 until a load test on 3.1.4 confirms it. |
 
 The directory keeps its whole database in memory, up to 256 MB, in the process that hosts it. It was 47 MB at 25,000 ideas.
 
@@ -68,10 +68,10 @@ Directory reads stayed fast, at about 17 ms. Meanwhile, the engine logged its ob
 | Engine | `evictor queue skipped cache write/access event because it was full` | The engine's caches are too small for what's being read. |
 | Engine | `log shard resource near capacity` | The write-ahead log's memory budget is nearly used. |
 | Engine | `envoy is gone past its lost threshold; ending the epoch without its stopped report` | An app node went away without stopping its actors, and they're now starting on other nodes. See [Several app nodes](#several-app-nodes). |
-| Engine | `tablet maintainer left storage discovery and no live member can take the grant` | On several engines: a lost node's storage hasn't been taken over yet (rivet-dev/rivet#5957). See [deploy/README.md](../../deploy/README.md) for the workaround. |
+| Engine | `tablet maintainer left storage discovery and no live member can take the grant` | On several engines, after a node's loss. Before 3.1.2 its storage might never be taken over (rivet-dev/rivet#5957, see [deploy/README.md](../../deploy/README.md) for the workaround); since, it is all the same, and a surviving engine can still log this once for each of the lost one's tablets. |
 
 ## Known limits
 
 - **Making many actors at once** tops out at about 80–100 new actors a second on one engine, with some waits of 15 s past 32 at once. That only shows when a bot creates ideas in bulk. Ordinary creation of a few a minute never comes near it.
-- **A lost engine node** on a cluster can leave its actors stuck until it returns (rivet-dev/rivet#5957).
+- **A lost engine node** on a cluster leaves its actors unavailable until they've moved to the others: 100 to 136 s on 3.1.1, 78 to 86 s on 3.1.2-rc.9. Before 3.1.2 they could stay stuck until it returned (rivet-dev/rivet#5957).
 - **A lost app node** leaves its actors, possibly the directory, unavailable for the engine's 40 s lost threshold, and slow for a few minutes after (see [Several app nodes](#several-app-nodes)).
