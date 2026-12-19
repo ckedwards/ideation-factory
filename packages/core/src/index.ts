@@ -82,6 +82,7 @@ export {
   createIdea,
   type Idea,
   type IdeaFile,
+  pagePathFor,
   pathProblem,
   pathShapeProblem,
   textAnchor,

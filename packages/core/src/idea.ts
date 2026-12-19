@@ -87,6 +87,23 @@ export function freshIds(ids: Ids, parsed: ParsedFile): string[] {
   return parsed.units.map((unit) => (unit.kind === 'heading' ? ids.section() : ids.block()))
 }
 
+/**
+ * The path of a page named from a title, as a new brainstorm's first page is: "Offline maps" is
+ * offline-maps.md. Letters and digits are kept, accents taken off, and everything else between them is
+ * one hyphen; a title with none of those is page.md.
+ */
+export function pagePathFor(title: string): string {
+  const name = title
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 80)
+    .replace(/-+$/, '')
+  return `${name || 'page'}.md`
+}
+
 /** Why a path can't be used for an idea's file, or null if it can. */
 export function pathProblem(path: string): string | null {
   const shape = pathShapeProblem(path)
