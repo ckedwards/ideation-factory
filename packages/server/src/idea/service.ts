@@ -2518,9 +2518,10 @@ export class IdeaService {
   /**
    * Adds changes, in order, if they all apply to the draft as it is now; otherwise none goes in,
    * refused as outdated. The draft keeps the difference from the latest version, not the history:
-   * editing a block again is the same change, and editing it back leaves none.
+   * editing a block again is the same change, and editing it back leaves none. `undoing`: an image's
+   * rename undone, which goes in whether or not a page still shows it.
    */
-  async #draftAdd(request: WriteRequest, all: DraftChangeSent[]) {
+  async #draftAdd(request: WriteRequest, all: DraftChangeSent[], undoing = false) {
     // images renamed aren't changes to the text: they're kept with the draft's images, and only their
     // link fixes join the draft's changes. `at` is where each of the rest was in what was sent
     const moves = all.flatMap((c) => (c.kind === 'rename-image' ? [{ was: c.was, path: c.path }] : []))
@@ -2553,7 +2554,16 @@ export class IdeaService {
     const gone = new Set(named.flatMap((c) => (c.kind === 'delete-file' ? [c.file] : [])))
     // one moment for the write: a folder's pages and images renamed together read as one change
     const now = this.#now()
-    const images = moves.length > 0 ? await this.#renamedImages(request.caller, latest.version, moves, now) : null
+    const images =
+      moves.length > 0
+        ? await this.#renamedImages(
+            request.caller,
+            latest.version,
+            moves,
+            now,
+            undoing ? null : shownImages(derived.built.idea),
+          )
+        : null
     const fixes =
       renames.length > 0 || moves.length > 0
         ? (await this.#core.linkFixes(this.id, derived.built.idea, renames, moves))
@@ -2612,12 +2622,15 @@ export class IdeaService {
   /**
    * The draft's staged images once these are renamed or moved, in order, or refused: no image there
    * (one that wasn't uploaded has nothing to move), a path that's no image's, or one that's taken.
+   * With `shown`, the paths the draft's pages show images at, one none of them shows is refused too:
+   * it leaves with the commit, so a rename would be a change to nothing.
    */
   async #renamedImages(
     caller: Caller,
     version: number,
     moves: Array<{ was: string; path: string }>,
     now: number,
+    shown: Set<string> | null,
   ): Promise<Array<IdeaDB['draft_images']>> {
     const rows = await this.#db.selectFrom('draft_images').selectAll().orderBy('path').execute()
     const before = await this.#versionImages(version)
@@ -2651,6 +2664,11 @@ export class IdeaService {
             : `the draft has no image at ${move.was}`,
         )
       }
+      if (shown && !shown.has(move.was)) {
+        refuse('conflict', `${move.was}: no page in the draft shows it, so it leaves when the draft is committed`)
+      }
+      shown?.delete(move.was)
+      shown?.add(move.path)
       staged = next!
     }
     // who staged each, and when: as it was for one this leaves where it is, the caller's now for one it moves
@@ -2671,7 +2689,7 @@ export class IdeaService {
       if (!row?.was) {
         refuse('not_found', `no change ${key} in the draft`)
       }
-      return this.#draftAdd(request, [{ kind: 'rename-image', path: row!.was!, was: path }])
+      return this.#draftAdd(request, [{ kind: 'rename-image', path: row!.was!, was: path }], true)
     }
     const entry = derived.entries.find((e) => e.key === key)
     if (!entry) {
@@ -3561,12 +3579,16 @@ export class IdeaService {
     const pending = new Set(
       (await this.#db.selectFrom('comments').select('id').where('pending', 'is not', null).execute()).map((r) => r.id),
     )
-    const renamed = await this.#db
-      .selectFrom('draft_images')
-      .select(['path', 'was', 'by', 'at'])
-      .where('was', 'is not', null)
-      .orderBy('path')
-      .execute()
+    // one no page shows any more leaves with the commit, so its rename is no change: it isn't listed
+    const shown = shownImages(built.idea)
+    const renamed = (
+      await this.#db
+        .selectFrom('draft_images')
+        .select(['path', 'was', 'by', 'at'])
+        .where('was', 'is not', null)
+        .orderBy('path')
+        .execute()
+    ).filter((r) => shown.has(r.path))
     return {
       version: latest.version,
       // images it renames or moves: not changes to the text, so they're beside them; undone by their key
@@ -4152,6 +4174,11 @@ function imagesOfIdea(idea: Idea, sources: ReadonlyArray<readonly VersionImageEn
     sources,
     imagePaths,
   )
+}
+
+/** The paths an idea's pages show images at. */
+function shownImages(idea: Idea): Set<string> {
+  return new Set(idea.files.flatMap((f) => (f.source.includes('![') ? imagePaths(f.path, f.source) : [])))
 }
 
 /** "100 MB": a limit, said as people read it. */
