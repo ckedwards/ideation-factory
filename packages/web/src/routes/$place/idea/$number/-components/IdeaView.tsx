@@ -508,6 +508,10 @@ export function IdeaView({ id, links, v, base: wantedBase, file: path, comment: 
     }
   }
   const imageHref = (to: string) => (viewing ? toFile(to) : links.files({ v: shownV, file: to }))
+  // the paths the draft's pages show images at, whether or not it's open: the tree acts on the draft
+  const draftShown = new Set(
+    (drafting?.files ?? []).flatMap((f) => (f.content.includes('![') ? imagePaths(f.path, f.content) : [])),
+  )
   // one the draft renamed is staged at its new path: the version's, at its old, is the same image
   const renamedFrom = new Set(
     viewing ? (imageList?.images ?? []).flatMap((image) => ('was' in image && image.was ? [image.was] : [])) : [],
@@ -537,6 +541,9 @@ export function IdeaView({ id, links, v, base: wantedBase, file: path, comment: 
     }
     const was = staged && image.was ? image.was : null
     const state = !viewing ? null : was ? 'renamed' : staged ? 'new' : used ? null : 'deleted'
+    // one no page shows goes with the commit: there's nothing to do to it from here. With the draft
+    // closed that's the draft's pages, not the version's, as a rename goes into the draft
+    const leaving = state === 'deleted' || (!viewing && drafting !== null && !draftShown.has(image.path))
     return [
       {
         id: `image:${image.path}`,
@@ -545,8 +552,7 @@ export function IdeaView({ id, links, v, base: wantedBase, file: path, comment: 
         state,
         was,
         image: true,
-        // one no page shows goes with the commit: there's nothing to do to it from here
-        ...(state === 'deleted' ? { fixed: true } : {}),
+        ...(leaving ? { fixed: true } : {}),
       },
     ]
   })
@@ -558,11 +564,8 @@ export function IdeaView({ id, links, v, base: wantedBase, file: path, comment: 
       ? (() => {
           const listed = (draftImages.data?.images ?? []).filter(isStored)
           const away = new Set(listed.flatMap((i) => ('was' in i && i.was ? [i.was] : [])))
-          const shown = new Set(
-            drafting.files.flatMap((f) => (f.content.includes('![') ? imagePaths(f.path, f.content) : [])),
-          )
           return listed
-            .filter((i) => shown.has(i.path) && !(!('staged' in i && i.staged) && away.has(i.path)))
+            .filter((i) => draftShown.has(i.path) && !(!('staged' in i && i.staged) && away.has(i.path)))
             .map((i) => i.path)
         })()
       : []

@@ -299,6 +299,47 @@ describe('an image renamed in the draft', () => {
     expect((await service.draft()).renamedImages.map((r) => r.path)).toEqual(['docs/images/b.png'])
   })
 
+  test('one no page of the draft shows is refused, and isn’t listed once its links go: it leaves with the commit', async () => {
+    const { service, write } = await shown()
+    /** Takes out of the draft every block that shows `name`. */
+    const unlink = async (name: string) => {
+      const draft = await service.draft()
+      const blocks = draft.files.flatMap((f) => f.units.filter((u) => u.source.includes(name)))
+      value(
+        await write({
+          type: 'draft',
+          changes: blocks.map((b) => ({ kind: 'delete', id: b.id, was: b.source })),
+        }),
+      )
+    }
+    // its links taken out first: renaming it would be a change to nothing
+    await unlink('a.png')
+    expect(await write(rename('docs/images/a.png', 'docs/images/flow.png'))).toMatchObject({
+      ok: false,
+      error: {
+        code: 'conflict',
+        message: 'docs/images/a.png: no page in the draft shows it, so it leaves when the draft is committed',
+      },
+    })
+    expect(await service.images('draft')).toEqual([])
+    expect((await service.draft()).renamedImages).toEqual([])
+
+    // renamed first, then its links taken out: no longer listed, and still undone by its key
+    const again = await shown()
+    value(await again.write(rename('docs/images/a.png', 'docs/images/flow.png')))
+    const draft = await again.service.draft()
+    const blocks = draft.files.flatMap((f) => f.units.filter((u) => u.source.includes('flow.png')))
+    value(
+      await again.write({
+        type: 'draft',
+        changes: blocks.map((b) => ({ kind: 'delete', id: b.id, was: b.source })),
+      }),
+    )
+    expect((await again.service.draft()).renamedImages).toEqual([])
+    value(await again.write({ type: 'undraft', key: 'image:docs/images/flow.png' }))
+    expect(await again.service.images('draft')).toEqual([])
+  })
+
   test('with its folder’s pages, in one write: the page’s own link stays, and others follow', async () => {
     const { service, write } = await shown()
     const before = await sourceOf(service, 'f1')
