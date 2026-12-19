@@ -70,21 +70,7 @@ Run either only while measuring: stop or snapshot between sessions, and tear it 
    LOAD_RATE=100 LOAD_DURATION=5m ./remote.sh steady
    ```
 
-**RivetKit with the fix for rivet-dev/rivet#5991.** Benchmarks run the app on RivetKit's native module with the fix (rivet-dev/rivet#5992), so they measure the app rather than the bug. On the published 3.1.1, even with its workaround (`IDEAF__DIRECTORY__CALLS=4`), the seed's directory writes fell from about 40 a second to 5 within half an hour (the README's findings). The published `app-bench` image has it: the app's image for the same commit with the module swapped, so its node version is the same. On each node, set `IDEAF_APP_IMAGE=ghcr.io/ckedwards/ideation-factory/app-bench:sha-<commit>` in `.env`, then:
-
-```sh
-docker compose -f node.yaml pull app
-docker compose -f node.yaml up -d --no-build
-```
-
-and `app` in place of `app-bench` for the comparison run on the published RivetKit. The module comes from the RivetKit fix workflow (`.github/workflows/rivetkit-fix.yml`), run by hand once per RivetKit version; until it has run for the version the app pins, CI skips `app-bench`, with a notice. Either way it changes only the code running, not the data, so a seeded deployment can switch back and forth.
-
-Without the registry: build the module with `rivetkit-fix/build.sh` on any Linux machine with Rust, copy it to each node's `packages/load/.data/rivetkit-napi-fixed.node`, and start the app and directory with the overlay (anything that recreates them without it goes back to the published module):
-
-```sh
-LOAD_RIVETKIT_VERSION=3.1.1 LOAD_RIVETKIT_MODULE=$HOME/ideation-factory/packages/load/.data/rivetkit-napi-fixed.node \
-  docker compose -f node.yaml -f ../rivetkit-fix/compose.yaml up -d app directory
-```
+**RivetKit with the fix for rivet-dev/rivet#5991.** RivetKit 3.1.2 and later have it, so benchmarks run the app's own image. The first sessions, on 3.1.1, needed a build with the fix swapped in (`app-bench`, in [reports/report1](reports/report1/)): on the published 3.1.1, even with its workaround (`IDEAF__DIRECTORY__CALLS=4`), the seed's directory writes fell from about 40 a second to 5 within half an hour (the README's findings).
 
 ## The seed: once, then restored
 
@@ -127,11 +113,9 @@ It can't be made on another machine and copied in: the engine's storage records 
 
 ## What to measure
 
-- **The tiers:** the page-view rate each layout holds with under 1% failures and a p95 under a second, stepping up in 90 s steps after a warm-up (`remote.sh steps`), on RivetKit with the fix:
+- **The tiers:** the page-view rate each layout holds with under 1% failures and a p95 under a second, stepping up in 90 s steps after a warm-up (`remote.sh steps`):
   - three nodes;
   - three nodes, with the directory on two machines of its own (`packages/load/deployment/directory.yaml`).
-
-  Then the three nodes once more on the published RivetKit, at the same steps: what a deployment on today's release gets.
 
 - **Reading files:** each app node logs a summary of its file store once a minute (`file store, the last 60 s: … reads, p50 …, p95 …, … ms in all`). Compare the reads' time with the time spent on idea pages (`op_open_idea` and `op_list_comments` in k6's results) to see how much of a page goes on S3.
 - **Fail-over:** a node stopped with SIGTERM, a node's app killed, and a whole node (app, directory node and engine) killed, each while a steady run goes on, with `remote.sh probe` beside it saying when each kind of request answers again.
@@ -147,14 +131,13 @@ From a seeded deployment that's stopped (`./ec2.sh stop`), the three-node tier a
 3. **On the load machine,** in a `tmux` session so nothing stops if your connection drops (`ssh -t ubuntu@<its address> tmux new -A -s bench`), in `ideation-factory/packages/load`: `./remote.sh up` (Mailpit).
 4. **Check the seed (20 min):** `./remote.sh check`. It should end with `0 failed`; if not, restore the seed (above) before measuring on it.
 5. **At rest (30 min):** nothing at all. Note the start and end, in UTC (`date -u`).
-6. **The tier on the fixed RivetKit (2 × 20 min):** `./remote.sh steps`, twice. Each ends with a table (`steps.tsv`): the last step under 1% failed with a p95 under a second is what three nodes hold. The two should agree within a step.
-7. **The tier on the published RivetKit (25 min):** on each node, in `.env`, `IDEAF_APP_IMAGE=ghcr.io/ckedwards/ideation-factory/app:sha-<commit>` (the same commit), then `docker compose -f node.yaml pull app` and `docker compose -f node.yaml up -d --no-build`. Then `./remote.sh steps` once. Switch back to `app-bench` afterwards the same way.
-8. **The numbers (10 min),** from your machine:
+6. **The tier (2 × 20 min):** `./remote.sh steps`, twice. Each ends with a table (`steps.tsv`): the last step under 1% failed with a p95 under a second is what three nodes hold. The two should agree within a step.
+7. **The numbers (10 min),** from your machine:
    - `./s3-requests.sh read <start> <end>` for the time at rest, then for the steps;
    - files: the `file store` lines in each steps run's `logs/` (every node's app, directory and engine logs, saved when its steps end, before anything recreates the containers): `zcat logs/*-app.log.gz | grep "file store"`;
    - each node's CPU and memory, and the load machine's (`load:`), over each step: the `-stats.csv` beside each step's results;
    - what ran: `meta.txt` in each steps run (the settings, and each node's image and version). A step with page views in `steps.tsv`'s `dropped` column measured k6, not the deployment: raise `LOAD_VUS`, or give the load machine more CPU, and run it again.
-9. **Stop:** copy `.data/results` from the load machine, then `./s3-requests.sh off` and `./ec2.sh stop`.
+8. **Stop:** copy `.data/results` from the load machine, then `./s3-requests.sh off` and `./ec2.sh stop`.
 
 ## The second session: the directory's own machines, and fail-over
 
