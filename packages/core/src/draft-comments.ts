@@ -9,7 +9,6 @@
 // left of them, or outdated), and undoing an edit brings the comment back.
 // A comment on a page, a section or a paragraph is found by its ID.
 import { applyBatch } from './apply.ts'
-import type { Command } from './batch.ts'
 import { type Anchor, type Comment, type CommentOutcome, type Idea, locate } from './idea.ts'
 import { parseMarkdown } from './markdown.ts'
 import { suggestionCommand } from './suggest.ts'
@@ -214,27 +213,28 @@ export function acceptInDraft(
       skipped.push({ id: s.id, message: made.message })
       continue
     }
-    const block = blockOf(made.command)
-    const was = block ? unitText(now, block) : null
+    // the block's new source: its text with the replacement in (which may make it more than one
+    // block: the edit says so, and the draft splits it as an edit would)
+    const replace = made.command.command === 'replace' ? made.command : null
+    const was = replace ? unitText(now, replace.in) : null
+    const at = was !== null ? was.indexOf(replace!.old) : -1
     const applied = applyBatch(now, [], { base: 1, steps: [made.command] })
-    if (!block || was === null || !applied.ok) {
+    if (!replace || was === null || at < 0 || was.indexOf(replace.old, at + 1) >= 0 || !applied.ok) {
       skipped.push({ id: s.id, message: 'the text it changes has changed since' })
       continue
     }
-    const source = unitText(applied.idea, block)
-    if (source === null) {
-      skipped.push({ id: s.id, message: 'the text it changes has changed since' })
+    const earlier = edits.get(replace.in)
+    if (earlier && parseMarkdown(earlier.source).units.length !== 1) {
+      // an earlier one split its block: this one is accepted on its own, after it
+      skipped.push({ id: s.id, message: 'another suggestion accepted with it splits its paragraph: accept it after' })
       continue
     }
-    edits.set(block, { source, was: edits.get(block)?.was ?? was })
+    const source = was.slice(0, at) + replace.new + was.slice(at + replace.old.length)
+    edits.set(replace.in, { source, was: edits.get(replace.in)?.was ?? was })
     accepted.push(s.id)
     now = applied.idea
   }
   return { edits: [...edits].map(([id, e]) => ({ id, ...e })), accepted, skipped }
-}
-
-function blockOf(command: Command): string | null {
-  return command.command === 'replace' ? command.in : null
 }
 
 function unitText(idea: Idea, id: string): string | null {

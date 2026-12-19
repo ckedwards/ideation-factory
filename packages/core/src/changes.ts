@@ -29,6 +29,9 @@ export interface EditorBlock {
   source: string
 }
 
+/** A block as it'll be sent: new text keeps the ID the documents gave it (`keep`). */
+type Settled = EditorBlock & { keep?: string | null }
+
 /** Words the editor saw cut from one block and pasted into another. */
 export interface MovedWords {
   from: string
@@ -154,23 +157,25 @@ export function draftChanges(
       }
     }
 
-    // insertions: each run of new blocks, after the block before it
+    // insertions: each run of new blocks, after the block before it, keeping the IDs they have
     for (const [file, blocks] of Object.entries(target)) {
       let after: string | null = null
-      let run: string[] = []
+      let run: Array<{ source: string; keep: string | null }> = []
       const flush = (before: string | null) => {
         if (run.length > 0) {
+          const ids = run.map((b) => b.keep)
           apply({
             kind: 'insert',
-            at: place(idea, file, after, before, null, listItem(run[0]!)),
-            markdown: join(run),
+            at: place(idea, file, after, before, null, listItem(run[0]!.source)),
+            markdown: join(run.map((b) => b.source)),
+            ...(ids.some((id) => id !== null) ? { ids } : {}),
           })
           run = []
         }
       }
       for (const block of blocks) {
         if (block.id === null) {
-          run.push(block.source)
+          run.push({ source: block.source, keep: block.keep ?? null })
         } else {
           flush(block.id)
           after = block.id
@@ -191,22 +196,24 @@ export function draftChanges(
  * same block, and a block that a paste split in two given back its identity on the half that kept
  * its text.
  */
-function settle(files: Record<string, EditorBlock[]>, opened: Map<string, string>): Record<string, EditorBlock[]> {
+function settle(files: Record<string, Settled[]>, opened: Map<string, string>): Record<string, Settled[]> {
   const seen = new Set<string>()
-  const out: Record<string, EditorBlock[]> = {}
+  const out: Record<string, Settled[]> = {}
   for (const [file, blocks] of Object.entries(files)) {
-    const list: EditorBlock[] = []
+    const list: Settled[] = []
     for (const block of blocks) {
       const known = block.id !== null && opened.has(block.id) && !seen.has(block.id)
-      if (known) {
-        seen.add(block.id!)
+      // new text the documents have given an ID already (once only): it keeps it
+      const keep = block.id !== null && !opened.has(block.id) && !seen.has(block.id) ? block.id : null
+      if (block.id !== null) {
+        seen.add(block.id)
       }
       // emptied: it's gone. An empty bullet, quote or heading (`-`, `>`, `##`) is a block, and saved
       if (block.source.trim() === '') {
         continue
       }
       const same = known && kindOf(block.source) === kindOf(opened.get(block.id!)!)
-      list.push({ id: same ? block.id : null, source: block.source })
+      list.push({ id: same ? block.id : null, source: block.source, keep })
     }
     // a split: the half that kept more of the block's text keeps its identity
     for (let i = 0; i < list.length; i++) {

@@ -180,3 +180,66 @@ describe('accepting a suggestion in a brainstorm', () => {
     expect(r.skipped).toEqual([{ id: 'c1', message: expect.any(String) }])
   })
 })
+
+describe('accepting a suggestion that makes a new paragraph in a brainstorm', () => {
+  test('is an edit whose new source is two blocks, which the draft splits', () => {
+    const anchor = placeDraftComments(idea, [comment({ kind: 'words', block: 'b3', quote: 'brown' })])[0]!.anchor
+    const r = acceptInDraft(idea, [{ id: 'c1', anchor, old: 'brown', new: 'red.\n\nA new paragraph,' }])
+    expect(r.accepted).toEqual(['c1'])
+    expect(r.edits).toEqual([
+      { id: 'b3', source: 'The quick red.\n\nA new paragraph, fox.', was: 'The quick brown fox.' },
+    ])
+    const built = buildDraft(idea, [], [{ key: 'k0', change: { kind: 'edit', ...r.edits[0]! } }])
+    expect(built.problems).toEqual({})
+    expect(built.idea.files[0]!.source).toBe('# Plan\n\nThe quick red.\n\nA new paragraph, fox.\n\nIt jumps.\n')
+  })
+})
+
+describe('new text in the draft', () => {
+  test('keeps the IDs the documents gave it when text is added before it', () => {
+    // a page made in the draft, its text in its document with IDs a build gave it
+    const empty: Idea = { files: [], nextId: 1 }
+    const made: DraftChange = { kind: 'create-file', path: 'a.md', markdown: '', file: 'f1' }
+    const first = buildDraft(
+      empty,
+      [],
+      [
+        { key: 'c', change: made },
+        { key: 'i', change: { kind: 'insert', at: { start: 'f1' }, markdown: 'One.\n\nTwo.' } },
+      ],
+    )
+    const ids = first.files[0]!.unitIds
+    expect(ids).toEqual(['b2', 'b3'])
+    // the documents say so; a new paragraph is typed before them
+    const again = buildDraft(
+      empty,
+      [],
+      [
+        { key: 'c', change: made },
+        {
+          key: 'i',
+          change: { kind: 'insert', at: { start: 'f1' }, markdown: 'Zero.\n\nOne.\n\nTwo.', ids: [null, 'b2', 'b3'] },
+        },
+      ],
+    )
+    const units = again.files[0]!.units.map((u) => [u.id, u.source])
+    expect(units.slice(1)).toEqual([
+      ['b2', 'One.'],
+      ['b3', 'Two.'],
+    ])
+    // the new one takes an ID after them
+    expect(Number(units[0]![0]!.slice(1))).toBeGreaterThan(3)
+  })
+
+  test('an ID that’s taken, or of the wrong kind, isn’t kept', () => {
+    const r = buildDraft(
+      idea,
+      [],
+      [{ key: 'i', change: { kind: 'insert', at: { end: 'f1' }, markdown: 'More.\n\n## Later', ids: ['b3', 'b20'] } }],
+    )
+    const units = r.files[0]!.units
+    // b3 is the fox's; a heading's ID is a section's
+    expect(units.filter((u) => u.id === 'b3')).toHaveLength(1)
+    expect(units.at(-1)!.id.startsWith('s')).toBe(true)
+  })
+})
