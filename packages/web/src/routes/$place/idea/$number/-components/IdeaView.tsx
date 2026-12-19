@@ -218,6 +218,8 @@ export function IdeaView({ id, links, v, base: wantedBase, file: path, comment: 
   const onFile = threads.filter((t) => t.anchor?.kind === 'file' && t.anchor.file === file.id)
   // the images the tree can rename or move, as it shows them (worked out further down, each render)
   const movableImages = useRef<string[]>([])
+  // and those it can't, as they weren't uploaded, which a folder's rename leaves where they are
+  const leftImages = useRef<Array<{ path: string; reason: string }>>([])
   const files = useFileActions({
     idea: id,
     draft: drafting,
@@ -229,6 +231,7 @@ export function IdeaView({ id, links, v, base: wantedBase, file: path, comment: 
     // an image opened from the tree is what's shown, in place of a page
     shown: path && isImagePath(path) ? path : file.path,
     images: () => movableImages.current,
+    notUploaded: () => leftImages.current,
     onNote: setToast,
   })
   // an older version's file the latest doesn't have (deleted since): its text can come back, as a new
@@ -569,6 +572,9 @@ export function IdeaView({ id, links, v, base: wantedBase, file: path, comment: 
             .map((i) => i.path)
         })()
       : []
+  leftImages.current = (draftImages.data?.images ?? []).flatMap((i) =>
+    !isStored(i) && isListedFile(i) && draftShown.has(i.path) ? [{ path: i.path, reason: i.reason }] : [],
+  )
   const openedImage =
     path && isImagePath(path) ? imageList?.images.find((i) => isListedFile(i) && i.path === path) : undefined
   const pagesShowing = (image: string) => (shownIn.get(image) ?? []).map((p) => ({ path: p, href: imageHref(p) }))
