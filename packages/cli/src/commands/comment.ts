@@ -473,7 +473,15 @@ async function threadLines(thread: Thread, view: View, names: Names, full: boole
   const status = [
     ...(thread.pending ? ['pending: only you see it'] : []),
     ...(thread.suggestion ? ['suggestion'] : []),
-    ...(decision ? [decision.kind === 'accepted' ? `accepted in v${decision.version}` : 'rejected'] : []),
+    ...(decision
+      ? [
+          decision.kind === 'accepted'
+            ? decision.version === null
+              ? 'accepted in the brainstorm'
+              : `accepted in v${decision.version}`
+            : 'rejected',
+        ]
+      : []),
     ...(thread.suggestion?.inDraft ? ['in the draft'] : []),
     ...(decision ? [] : [thread.resolved ? 'resolved' : 'open']),
     ...(thread.state === 'exact' ? [] : [thread.state]),
