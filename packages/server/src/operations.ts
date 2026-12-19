@@ -701,7 +701,9 @@ export function createHandlers(actors: Client<Registry>): Handlers<Operations> {
       ),
 
     commitDraft: (input, context) =>
-      withAccess(input.idea, context, 'edit', () => write(input.idea, context, { type: 'commit' }, version)),
+      withAccess(input.idea, context, 'edit', () =>
+        write(input.idea, context, { type: 'commit', ...(input.dropComments ? { dropComments: true } : {}) }, version),
+      ),
 
     rejectSuggestion: (input, context) =>
       withAccess(input.idea, context, 'edit', () =>
