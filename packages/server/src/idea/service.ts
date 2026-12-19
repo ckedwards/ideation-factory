@@ -36,6 +36,7 @@ import {
   type FileOutline,
   type OutlineEntry,
   type Idea,
+  pagePathFor,
   type StepResult,
   IMAGE_TYPES,
   imagePathFor,
@@ -105,10 +106,16 @@ export const IdeaWrite = z.discriminatedUnion('type', [
     type: z.literal('create'),
     title: z.string().trim().min(1).max(200),
     description: z.string().max(5000).optional(),
-    files: z.array(FileInput).min(1).max(500),
+    /** At least one, unless it's a brainstorm: one with none starts with an empty page named from its title. */
+    files: z.array(FileInput).max(500),
     gitHint: schemas.GitHint.optional(),
     /** Out for review from the start, or a draft (the default). */
     status: z.enum(['draft', 'requesting-review']).optional(),
+    /**
+     * A brainstorm: an idea with no version yet, its files made in its draft. Nothing keeps that it
+     * was asked for: it's a brainstorm while it has no version, and committing the draft makes v1.
+     */
+    brainstorm: z.literal(true).optional(),
   }),
   /** Moves an open idea to another open status. */
   z.strictObject({ type: z.literal('status'), status: OpenStatus, note: Note.optional() }),
@@ -413,6 +420,21 @@ export class Refused extends Error {
 
 const refuse = (code: WriteErrorCode, message: string, details?: unknown): never => {
   throw new Refused({ code, message, ...(details === undefined ? {} : { details }) })
+}
+
+/** Why a brainstorm (an idea with no version yet) refuses what needs a version. */
+const BRAINSTORM = 'it’s a brainstorm, with no version yet: turn it into an idea first'
+
+/** Refuses what needs a version, for a brainstorm. */
+function needsVersion(meta: { latest: number }): void {
+  if (meta.latest === 0) {
+    refuse('invalid', BRAINSTORM)
+  }
+}
+
+/** The latest of an idea with no version (a brainstorm): the empty idea, which the draft is built on. */
+function emptyLatest(): Latest {
+  return { version: 0, idea: { files: [], nextId: 1 }, hashes: new Map(), bytes: new Map(), comments: [] }
 }
 
 /**
@@ -899,6 +921,12 @@ export class IdeaService {
     if (await this.#meta()) {
       refuse('exists', 'this idea already exists')
     }
+    if (write.brainstorm) {
+      return this.#createBrainstorm(request, write)
+    }
+    if (write.files.length === 0) {
+      refuse('invalid', 'an idea needs at least one file')
+    }
     const sizes = write.files.map((f, i) => ({ file: `new${i}`, path: f.path, bytes: byteLength(f.content) }))
     this.#checkSizes(new Map(), sizes)
     const created = await this.#core.createIdea(
@@ -960,10 +988,93 @@ export class IdeaService {
     }
   }
 
+  /**
+   * A brainstorm: the idea with no version (latest 0), its files made in the draft as an agent's
+   * create-file would make them, with their text in their documents. Without files, one empty page
+   * named from the title.
+   */
+  async #createBrainstorm(request: WriteRequest, write: Extract<IdeaWrite, { type: 'create' }>) {
+    if (write.status === 'requesting-review') {
+      refuse('invalid', BRAINSTORM)
+    }
+    const files = write.files.length > 0 ? write.files : [{ path: pagePathFor(write.title), content: '' }]
+    this.#checkSizes(
+      new Map(),
+      files.map((f, i) => ({ file: `new${i}`, path: f.path, bytes: byteLength(f.content) })),
+    )
+    const empty = emptyLatest()
+    const state = await this.#draftState(empty.idea, true)
+    const before = await this.#derive(empty.idea, [], state, request.caller)
+    const named = files.map((f, i): DraftChange => ({
+      kind: 'create-file',
+      path: f.path,
+      markdown: f.content,
+      file: `f${empty.idea.nextId + i}`,
+    }))
+    const built = await this.#core.buildDraft(
+      this.id,
+      empty.idea,
+      [],
+      named.map((change, i) => ({ key: `+${i}`, change })),
+    )
+    for (const [i, file] of files.entries()) {
+      const problem = built.problems[`+${i}`]
+      if (problem !== undefined) {
+        refuse('invalid', `${file.path}: ${problem}`)
+      }
+    }
+    const now = this.#now()
+    const { fileChanges } = foldFileChanges([], named, empty.idea, request.caller, now)
+    const next = await this.#nextDraft(request, empty, state, before, {
+      files: built.files,
+      suggestions: [],
+      held: [],
+      fileChanges,
+    })
+    const status = write.status ?? 'draft'
+    const result: WriteResult = { ok: true, value: { kind: 'created', version: 0 } }
+    const events: IdeaEvent[] = [...next.events, { name: 'draft', payload: { by: request.caller } }]
+    try {
+      await this.#transaction(async (tx) => {
+        await tx
+          .insertInto('idea')
+          .values({
+            id: this.id,
+            title: write.title,
+            description: write.description ?? '',
+            owner: request.caller.user,
+            status,
+            created_at: now,
+            latest: 0,
+            next_comment: 1,
+            git_uri: write.gitHint?.uri ?? null,
+            git_branch: write.gitHint?.branch ?? null,
+            draft_at: null,
+            draft_change: 0,
+            draft_by: null,
+            draft_next_id: 0,
+          })
+          .execute()
+        await tx
+          .insertInto('status_changes')
+          .values({ status, by: JSON.stringify(request.caller), at: now, note: '' })
+          .execute()
+        await next.save(tx)
+        await this.#remember(tx, request.key, result, events)
+      })
+    } catch (error) {
+      this.#live.forget()
+      throw error
+    }
+    next.done()
+    return { result, events }
+  }
+
   // --- status and reviews ---------------------------------------------------------
 
   async #status(request: WriteRequest, write: Extract<IdeaWrite, { type: 'status' }>) {
     const meta = await this.#requireMeta()
+    needsVersion(meta)
     if (closed(meta.status)) {
       refuse('invalid', `it's ${words(meta.status)}; reopen it first`)
     }
@@ -1029,6 +1140,7 @@ export class IdeaService {
 
   async #review(request: WriteRequest, write: Extract<IdeaWrite, { type: 'review' }>) {
     const meta = await this.#requireMeta()
+    needsVersion(meta)
     const { caller } = request
     const reviewer = reviewerOf(caller)
     const pending = await this.#db
@@ -1295,6 +1407,7 @@ export class IdeaService {
 
   async #comment(request: WriteRequest, write: Extract<IdeaWrite, { type: 'comment' | 'suggest' }>) {
     const meta = await this.#requireMeta()
+    needsVersion(meta)
     if (write.version !== meta.latest) {
       refuse('stale_version', `comments are made on the latest version, v${meta.latest}`, { latest: meta.latest })
     }
@@ -2701,7 +2814,14 @@ export class IdeaService {
 
   /** Empties the draft, after a restore point that brings it back. */
   async #discard(request: WriteRequest) {
-    await this.#requireMeta()
+    const meta = await this.#requireMeta()
+    if (meta.latest === 0) {
+      // there's no version to go back to: discarding would leave it with no page at all
+      refuse(
+        'invalid',
+        "a brainstorm's draft is all it has, so it can't be discarded: restore an earlier draft instead",
+      )
+    }
     const { latest, state, derived } = await this.#draftNow(request.caller)
     const point = await this.#point(derived, 'discard', request.caller)
     const next = await this.#nextDraft(request, latest, state, derived, {
@@ -2998,6 +3118,7 @@ export class IdeaService {
       refuse('invalid', 'a new file takes the next ID: leave out file')
     }
     const meta = await this.#requireMeta()
+    needsVersion(meta)
     if (write.batch.base > meta.latest) {
       refuse('invalid', `the batch is built on v${write.batch.base}, but the latest is v${meta.latest}`)
     }
@@ -3033,6 +3154,7 @@ export class IdeaService {
 
   async #upload(request: WriteRequest, write: Extract<IdeaWrite, { type: 'upload' }>) {
     const meta = await this.#requireMeta()
+    needsVersion(meta)
     const latest = await this.#loadLatest()
     if (write.files.length === 0 && !write.deleted?.length && !write.images?.length) {
       refuse('invalid', 'nothing to upload')
@@ -3129,6 +3251,7 @@ export class IdeaService {
   ) {
     const number = meta.latest + 1
     const { gitHint, decide } = more
+    const versionHow: VersionHow = latest.version === 0 ? 'created' : how
     const on = {
       idea,
       comments: outcomes.flatMap((o) => (o.state !== 'outdated' && o.anchor ? [{ id: o.id, anchor: o.anchor }] : [])),
@@ -3226,7 +3349,13 @@ export class IdeaService {
       ...(draft?.events ?? []),
       {
         name: 'version',
-        payload: { version: number, how, by: request.caller, committed: more.clearDraft === true, overwrote },
+        payload: {
+          version: number,
+          how: versionHow,
+          by: request.caller,
+          committed: more.clearDraft === true,
+          overwrote,
+        },
       },
       ...(decide?.ids ?? []).map((comment): IdeaEvent => ({
         name: 'decided',
@@ -3239,8 +3368,9 @@ export class IdeaService {
     await this.#transaction(async (tx) => {
       await this.#insertVersion(tx, {
         number,
-        parent: latest.version,
-        how,
+        // a brainstorm's first commit: version 1 is where the idea starts
+        parent: latest.version === 0 ? null : latest.version,
+        how: versionHow,
         caller: request.caller,
         idea,
         stored,
@@ -3734,6 +3864,9 @@ export class IdeaService {
   }
 
   async #loadIdea(version: number): Promise<Idea> {
+    if (version === 0) {
+      return emptyLatest().idea
+    }
     const manifest = await this.#manifest(version)
     const { next_id: nextId } = await this.#db
       .selectFrom('versions')
@@ -3762,6 +3895,10 @@ export class IdeaService {
 
   async #loadVersionLatest(meta: Meta): Promise<Latest> {
     if (this.#latest?.version === meta.latest) {
+      return this.#latest
+    }
+    if (meta.latest === 0) {
+      this.#latest = emptyLatest()
       return this.#latest
     }
     const idea = await this.#loadIdea(meta.latest)
