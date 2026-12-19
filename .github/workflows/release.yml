@@ -8,7 +8,6 @@ name: Release
 # - the images get the release's version as a tag, then latest once the release is out;
 # - the native builds for VMs and bare metal (deploy/vm/install.sh) are taken out of those images,
 #   with their checksums (scripts/release-assets.sh), as the GitHub release, which makes the tag;
-#   with RivetKit's fixed native module too, for install.sh --rivetkit-fix, when there is one;
 # - the cli, for Linux and macOS on x64 and arm64, built from the commit with its version. The assets' names carry no
 #   version, so .../releases/latest/download/<name> is always the newest.
 #
@@ -85,10 +84,6 @@ jobs:
           for image in app engine; do
             docker buildx imagetools create --tag "$repo/$image:$VERSION" "$repo/$image:$build"
           done
-          # the benchmarks' app, when there is one for this commit
-          if docker buildx imagetools inspect "$repo/app-bench:$build" >/dev/null 2>&1; then
-            docker buildx imagetools create --tag "$repo/app-bench:$VERSION" "$repo/app-bench:$build"
-          fi
         env:
           VERSION: ${{ steps.version.outputs.version }}
       # Bun builds the cli for each platform, from this commit
