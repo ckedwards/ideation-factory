@@ -662,7 +662,7 @@ function imagesTeam(people: string[], siteAdmin: string): { team: TeamSeed; idea
 
 Each image here shows something different. The page holds each one's space before it loads, and its caption names the file and its size.
 
-What to try here: rename docs to handbook from its ⋯ in the tree. This page and its five images move together, so the links below stay as they're written, and the list of changes has it as one change with one Undo. The two images that weren't uploaded stay behind in docs/images, as there's nothing stored to move.
+What to try here: rename docs to handbook from its ⋯ in the tree. This page and its five images move together, so the links below stay as they're written, and the list of changes has it as one change with one Undo. The two images that weren't uploaded stay behind in docs/images, as there's nothing stored to move, so the rename asks first, naming them; this page's links to them are changed to point back there.
 
 A PNG:
 
@@ -765,7 +765,7 @@ Open the draft. In it:
 - **One uploaded and never linked**, images/unused.png: not in the tree, and committing leaves it out.
 - **The link to images/old.png taken out**: struck through in the tree, as committing leaves it out of the version; the version before keeps it.
 
-Until the draft's opened, the tree and the page are version 2's.
+Until the draft's opened, the tree and the page are version 2's. Even so, images/old.png has no ⋯ there: the draft no longer shows it, so there's nothing to rename.
 
 ![The old picture](images/old.png)
 `,
