@@ -5,7 +5,7 @@
 # ghcr.io/<owner>/<repo>/engine (.github/workflows/images.yml). Build from the repository's root:
 #
 #   docker build -f deploy/engine.Dockerfile -t ideaf-engine .
-FROM rivetdev/engine:3.1.1@sha256:55cdfe9a92c0ee2f7d3ce5f388dab2ef8e0be1bab8e3f1adb7ba972f862e25d4
+FROM rivetdev/engine:3.1.4@sha256:7bb3bc28f1c7e3f3236940bb425ce3c5f8ac71cd6bb97def41db7d3de8230879
 # its write-ahead log, on this machine's disk; everything durable goes on to the bucket
 RUN mkdir -p /var/lib/rivet/log
 # no crash reports to Rivet unless a deployment turns them on (RIVET__TELEMETRY__ENABLED=true)
