@@ -17,6 +17,8 @@ export interface ListFlags {
   owner?: string
   status?: string
   search?: string
+  /** Brainstorms (no version yet) on the server: only them, or them too. Left out otherwise. */
+  brainstorms?: 'only' | 'with'
   cursor?: string
 }
 
@@ -26,7 +28,8 @@ export async function list(ctx: Context, flags: ListFlags): Promise<number> {
     flags.team !== undefined ||
     flags.owner !== undefined ||
     flags.status !== undefined ||
-    flags.search !== undefined
+    flags.search !== undefined ||
+    flags.brainstorms !== undefined
   if (flags.cursor !== undefined && !remote) {
     throw new CliError('--cursor pages through --server lists', EXIT.usage, 'usage')
   }
@@ -96,7 +99,13 @@ async function repositoryList(ctx: Context, flags: ListFlags): Promise<number> {
     i.id,
     'missing' in i ? '(not found: deleted, or not shared with you any more)' : truncate(i.title, 50),
     'missing' in i ? '' : i.status,
-    'missing' in i ? `here v${i.local}` : i.local < i.latest ? `v${i.latest} (here v${i.local}: pull)` : `v${i.latest}`,
+    'missing' in i
+      ? `here v${i.local}`
+      : i.latest === 0
+        ? 'brainstorm'
+        : i.local < i.latest
+          ? `v${i.latest} (here v${i.local}: pull)`
+          : `v${i.latest}`,
     'missing' in i ? '' : i.owner,
     i.branch ? `on ${i.branch}` : '',
   ])
@@ -137,6 +146,7 @@ async function serverList(ctx: Context, flags: ListFlags): Promise<number> {
       ...(flags.team !== undefined ? { team: flags.team } : {}),
       ...(owner !== undefined ? { owner } : {}),
       ...statusFilter(flags.status),
+      ...(flags.brainstorms !== undefined ? { brainstorms: flags.brainstorms } : {}),
       ...(flags.cursor !== undefined ? { cursor: flags.cursor } : {}),
     })
     items = page.items
@@ -165,7 +175,7 @@ async function serverList(ctx: Context, flags: ListFlags): Promise<number> {
     i.id,
     truncate(i.title, 50),
     i.status,
-    `v${i.latest}`,
+    i.latest === 0 ? 'brainstorm' : `v${i.latest}`,
     userLabel(i.owner),
     i.team ? `team:${i.team.handle}` : '',
     ago(i.updatedAt),

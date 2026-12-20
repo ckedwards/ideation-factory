@@ -1,7 +1,8 @@
 // ideaf draft …: the idea's one draft, shared by everyone with edit access.
 // People change it in the web app, and suggestions are accepted into it; here
 // it's read, committed as one version, discarded, or brought back from a
-// restore point.
+// restore point. A brainstorm's draft is all it has: committing it makes
+// version 1, turning it into an idea.
 import { ApiError, type Operations, type Output } from '@ideaf/api'
 import { CliError, type Context, EXIT } from '../context.ts'
 import { ago, excerpt } from './output.ts'
@@ -13,13 +14,18 @@ export async function show(ctx: Context, flags: { idea?: string }): Promise<numb
   const idea = await ctx.ideaId(flags.idea)
   const draft = await ctx.api.getDraft({ idea })
   ctx.result({ idea, ...draft })
+  const brainstorm = draft.version === 0
   if (draft.changes.length === 0) {
-    ctx.say(`The draft of ${idea} is empty.`)
+    ctx.say(brainstorm ? `${idea} is a brainstorm with nothing in it yet.` : `The draft of ${idea} is empty.`)
     return EXIT.ok
   }
   const names = new Names(ctx)
   const n = draft.changes.length
-  ctx.say(`The draft of ${idea}, on v${draft.version}: ${n} change${n === 1 ? '' : 's'}`)
+  ctx.say(
+    brainstorm
+      ? `${idea} is a brainstorm, with no version yet: ${n} change${n === 1 ? '' : 's'}`
+      : `The draft of ${idea}, on v${draft.version}: ${n} change${n === 1 ? '' : 's'}`,
+  )
   for (const c of draft.changes) {
     const by = await people(names, c.authors)
     ctx.say(`  ${c.key}  ${describe(c.change)} · ${by}${c.problem ? `\n        outdated: ${c.problem}` : ''}`)
@@ -31,14 +37,19 @@ export async function show(ctx: Context, flags: { idea?: string }): Promise<numb
   return EXIT.ok
 }
 
-export async function commit(ctx: Context, flags: { idea?: string }): Promise<number> {
+export async function commit(ctx: Context, flags: { idea?: string; dropComments?: boolean }): Promise<number> {
   const idea = await ctx.ideaId(flags.idea)
-  const done = await ctx.api.commitDraft({ idea })
+  const done = await ctx.api.commitDraft({ idea, ...(flags.dropComments ? { dropComments: true } : {}) })
   const by = await people(
     new Names(ctx),
     done.steps.flatMap((s) => s.authors),
   )
-  ctx.say(`Committed the draft as v${done.version}, by ${by}. Run \`ideaf pull\` to bring it into your files.`)
+  // a draft committed as version 1 was a brainstorm's: no idea's own draft makes its first version
+  ctx.say(
+    done.version === 1
+      ? `Turned the brainstorm into an idea: v1, by ${by}.${flags.dropComments ? ' Its open comments are resolved.' : ''} Run \`ideaf pull\` to bring it into your files.`
+      : `Committed the draft as v${done.version}, by ${by}. Run \`ideaf pull\` to bring it into your files.`,
+  )
   ctx.result({ idea, ...done })
   return EXIT.ok
 }

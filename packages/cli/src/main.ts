@@ -443,10 +443,22 @@ const draftFamily: Family = {
     },
     {
       name: 'commit',
-      usage: 'ideaf draft commit',
-      summary: 'Commit the draft as one new version; `ideaf pull` brings it into your files',
-      flags: { idea: IDEA },
-      run: (ctx, f) => drafts.commit(ctx, str(f, 'idea') ? { idea: str(f, 'idea')! } : {}),
+      usage: 'ideaf draft commit [--drop-comments]',
+      summary:
+        'Commit the draft as one new version (a brainstorm’s makes version 1, turning it into an idea); `ideaf pull` brings it into your files',
+      flags: {
+        idea: IDEA,
+        'drop-comments': {
+          type: 'boolean',
+          description:
+            'turning a brainstorm into an idea: resolve its open comments instead of keeping them on its text',
+        },
+      },
+      run: (ctx, f) =>
+        drafts.commit(ctx, {
+          ...(str(f, 'idea') ? { idea: str(f, 'idea')! } : {}),
+          ...(f['drop-comments'] === true ? { dropComments: true } : {}),
+        }),
     },
     {
       name: 'discard',
@@ -715,10 +727,15 @@ const commands: Array<Command | Family> = [
   authFamily,
   {
     name: 'start',
-    usage: 'ideaf start [path] --title <title> [--team <team>] [--description <text>]',
+    usage: 'ideaf start [path] --title <title> [--team <team>] [--description <text>] [--brainstorm]',
     summary:
       "Start an idea from the Markdown files in path (default: this folder), and make it this working tree's idea",
     flags: {
+      brainstorm: {
+        type: 'boolean',
+        description:
+          'start it as a brainstorm: no version yet, written together in its draft (from these files, or one empty page) until it’s committed as version 1',
+      },
       title: { type: 'string', description: 'the idea’s title (asked for at a terminal if missing)' },
       team: {
         type: 'string',
@@ -733,13 +750,15 @@ const commands: Array<Command | Family> = [
           ...(typeof f.title === 'string' ? { title: f.title } : {}),
           ...(typeof f.team === 'string' ? { team: f.team } : {}),
           ...(typeof f.description === 'string' ? { description: f.description } : {}),
+          ...(f.brainstorm === true ? { brainstorm: true } : {}),
         },
         args[0],
       ),
   },
   {
     name: 'list',
-    usage: 'ideaf list [--anyone] [--server] [--team <team>] [--owner <person>] [--status <status>] [--search <words>]',
+    usage:
+      'ideaf list [--anyone] [--server] [--team <team>] [--owner <person>] [--status <status>] [--search <words>] [--brainstorms | --with-brainstorms]',
     summary:
       "This repository's ideas, this working tree's first; or, with --server or a filter, the ideas you can see. Yours unless --anyone",
     flags: {
@@ -749,6 +768,11 @@ const commands: Array<Command | Family> = [
       owner: { type: 'string', description: 'ideas this person owns (on the server)' },
       status: { type: 'string', description: 'open, closed, or ideas with this status (on the server)' },
       search: { type: 'string', description: 'ideas whose titles match, closest first (on the server)' },
+      brainstorms: { type: 'boolean', description: 'only brainstorms, ideas with no version yet (on the server)' },
+      'with-brainstorms': {
+        type: 'boolean',
+        description: 'brainstorms as well as the rest (on the server; without either they’re left out)',
+      },
       cursor: { type: 'string', description: 'the next page, from the last --server list' },
     },
     run: (ctx, f) =>
@@ -759,6 +783,11 @@ const commands: Array<Command | Family> = [
         ...(str(f, 'owner') !== undefined ? { owner: str(f, 'owner')! } : {}),
         ...(str(f, 'status') !== undefined ? { status: str(f, 'status')! } : {}),
         ...(str(f, 'search') !== undefined ? { search: str(f, 'search')! } : {}),
+        ...(f.brainstorms === true
+          ? { brainstorms: 'only' as const }
+          : f['with-brainstorms'] === true
+            ? { brainstorms: 'with' as const }
+            : {}),
         ...(str(f, 'cursor') !== undefined ? { cursor: str(f, 'cursor')! } : {}),
       }),
   },
