@@ -26,6 +26,17 @@ export const WithCounts: Story = {
   },
 }
 
+// A team's or a person's list: brainstorms, ideas with no version yet, between Open and Closed
+export const WithBrainstorms: Story = {
+  args: { brainstorms: true, counts: { open: 12, brainstorms: 3, closed: 40 } },
+  play: async ({ args, canvasElement, userEvent }) => {
+    const tabs = within(canvasElement)
+    await expect(tabs.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Open12', 'Brainstorms3', 'Closed40'])
+    await userEvent.click(tabs.getByRole('tab', { name: 'Brainstorms 3' }))
+    await expect(args.onChange).toHaveBeenCalledWith('brainstorms')
+  },
+}
+
 // Before the counts come, the tabs are there without them
 export const Counting: Story = {
   args: { counts: undefined },

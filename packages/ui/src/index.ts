@@ -24,6 +24,7 @@ export { GroupTag, type GroupRef, type GroupTagProps } from './teams/GroupTag.ts
 export { StatusPill, type ClosedReason, type IdeaStatus, type StatusPillProps } from './ideas/StatusPill.tsx'
 export {
   ideaState,
+  isBrainstorm,
   isClosed,
   type IdeaInfo,
   type IdeaStateKey,

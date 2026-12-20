@@ -19,7 +19,7 @@ import { MemberList } from '../../components/MemberList.tsx'
 import { WatchSelect } from '../../components/WatchSelect.tsx'
 import './-components/TeamPage.css'
 import { ideaInfo } from '../../ideas.ts'
-import { countQuery, type IdeaState, ideasQuery } from '../../lists.ts'
+import { type IdeaState, ideasQuery, tabCountQuery, tabFilter } from '../../lists.ts'
 import { StateTabs } from '../../components/StateTabs.tsx'
 import { membersQuery, useMembership } from '../../members.ts'
 import { groupByHandleQuery, personByHandleQuery, teamByHandleQuery } from '../../places.ts'
@@ -72,8 +72,8 @@ function TeamPage({ handle }: { handle: string }) {
   const { data: team } = useSuspenseQuery(teamByHandleQuery(handle))
   const { data: me } = useSuspenseQuery(meQuery)
   const [state, setState] = useState<IdeaState>('open')
-  const ideas = useInfiniteQuery(ideasQuery({ team: team.id, state }))
-  const counts = useQuery(countQuery({ team: team.id }))
+  const ideas = useInfiniteQuery(ideasQuery({ team: team.id, ...tabFilter(state) }))
+  const counts = useQuery(tabCountQuery({ team: team.id }))
   // admins and maintainers first
   const members = useInfiniteQuery(membersQuery('team', team.handle, { sort: 'role' }))
   const membership = useMembership('team', team)
@@ -131,14 +131,16 @@ function TeamPage({ handle }: { handle: string }) {
             <p className="team-approving">{approving}</p>
           </Section>
           <Section title="Ideas">
-            <StateTabs value={state} onChange={setState} counts={counts.data}>
+            <StateTabs value={state} onChange={setState} counts={counts.data} brainstorms>
               <IdeaList
                 ideas={(ideas.data?.pages.flatMap((p) => p.items) ?? []).map((row) => ideaInfo(row, me.id))}
                 hide={{ team: true }}
                 empty={
                   state === 'closed'
                     ? 'No closed ideas you can see in this team.'
-                    : 'No open ideas you can see in this team.'
+                    : state === 'brainstorms'
+                      ? 'No brainstorms you can see in this team.'
+                      : 'No open ideas you can see in this team.'
                 }
                 more={
                   ideas.hasNextPage
@@ -171,23 +173,27 @@ function PersonPage({ handle }: { handle: string }) {
   const { data: person } = useSuspenseQuery(personByHandleQuery(handle))
   const { data: me } = useSuspenseQuery(meQuery)
   const [state, setState] = useState<IdeaState>('open')
-  const ideas = useInfiniteQuery(ideasQuery({ owner: person.id, state }))
-  const counts = useQuery(countQuery({ owner: person.id }))
+  const ideas = useInfiniteQuery(ideasQuery({ owner: person.id, ...tabFilter(state) }))
+  const counts = useQuery(tabCountQuery({ owner: person.id }))
   const yours = person.id === me.id
   return (
     <Page>
       <PageHeader title={person.name} sub={`@${person.handle}${person.inactive ? ' · inactive' : ''}`} />
       <Section title={yours ? 'Your ideas' : 'Their ideas you can see'}>
-        <StateTabs value={state} onChange={setState} counts={counts.data}>
+        <StateTabs value={state} onChange={setState} counts={counts.data} brainstorms>
           <IdeaList
             ideas={(ideas.data?.pages.flatMap((p) => p.items) ?? []).map((row) => ideaInfo(row, me.id))}
             hide={{ author: true }}
             empty={
               state === 'closed'
                 ? 'No closed ideas.'
-                : yours
-                  ? 'No open ideas. Start one with ideaf start.'
-                  : 'None open that you can see.'
+                : state === 'brainstorms'
+                  ? yours
+                    ? 'No brainstorms. Start one with ideaf start --brainstorm.'
+                    : 'No brainstorms that you can see.'
+                  : yours
+                    ? 'No open ideas. Start one with ideaf start.'
+                    : 'None open that you can see.'
             }
             more={
               ideas.hasNextPage ? { loading: ideas.isFetchingNextPage, onMore: () => void ideas.fetchNextPage() } : null

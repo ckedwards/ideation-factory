@@ -120,6 +120,21 @@ export const ideas = {
     approvals: [],
     reviewers: [],
   },
+  // no version yet: started two hours ago, typed in five minutes ago
+  brainstorm: {
+    ...offlineSync,
+    id: 'idea-150b',
+    title: 'Offline maps',
+    description: '',
+    status: 'draft',
+    version: 0,
+    createdAt: hoursAgo(2),
+    updatedAt: hoursAgo(1 / 12),
+    openThreads: 2,
+    approvals: [],
+    reviewers: [],
+    requirements: requirements.none,
+  },
   private: {
     ...offlineSync,
     id: 'idea-147',

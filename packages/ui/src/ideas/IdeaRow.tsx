@@ -6,7 +6,7 @@ import { Avatar } from '../people/Avatar.tsx'
 import { TeamChip } from '../teams/TeamChip.tsx'
 import { RelativeTime } from '../time/RelativeTime.tsx'
 import { ApprovalProgress } from './ApprovalProgress.tsx'
-import { isClosed, plural, type IdeaInfo } from './idea.ts'
+import { isBrainstorm, isClosed, plural, type IdeaInfo } from './idea.ts'
 import { ReviewerStack } from './ReviewerStack.tsx'
 import { StatusPill } from './StatusPill.tsx'
 import './IdeaRow.css'
@@ -30,9 +30,11 @@ export interface IdeaRowProps {
 // One idea in a list: title and description, then team, author, version, age
 // and open threads on one line; on the right, its reviewers beside its status,
 // and how it stands against its requirements: two lines, not four, so more of
-// a list fits on a screen.
+// a list fits on a screen. A brainstorm has no version: its row says when it
+// was started instead, and its label says Brainstorm.
 export function IdeaRow({ idea, query, extra, hide = {} }: IdeaRowProps) {
   const closed = isClosed(idea)
+  const brainstorm = isBrainstorm(idea)
   const active = !closed && idea.status !== 'draft'
   const title = <Highlight text={idea.title} query={query} />
   const titleId = useId()
@@ -56,10 +58,19 @@ export function IdeaRow({ idea, query, extra, hide = {} }: IdeaRowProps) {
               </span>
             )}
             <span className="idea-row-age">
-              v{idea.version}
+              {brainstorm ? (
+                idea.createdAt !== undefined && (
+                  <>
+                    {'started '}
+                    <RelativeTime at={idea.createdAt} />
+                  </>
+                )
+              ) : (
+                <>v{idea.version}</>
+              )}
               {!closed && (
                 <>
-                  {' · updated '}
+                  {brainstorm && idea.createdAt === undefined ? 'updated ' : ' · updated '}
                   <RelativeTime at={idea.updatedAt} />
                 </>
               )}
@@ -80,6 +91,7 @@ export function IdeaRow({ idea, query, extra, hide = {} }: IdeaRowProps) {
               status={idea.status}
               {...(idea.closedReason ? { reason: idea.closedReason } : {})}
               archived={Boolean(idea.archived)}
+              brainstorm={brainstorm}
             />
           </span>
           {idea.archived ? (
