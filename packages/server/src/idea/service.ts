@@ -17,6 +17,7 @@
 import {
   type Anchor,
   type AnchorInput,
+  type DraftAnchorInput,
   type AnchorState,
   Batch,
   type Comment,
@@ -24,7 +25,11 @@ import {
   type Conflict,
   contentHash,
   type BuiltDraft,
+  type DraftAnchor,
+  type DraftComment,
   type DraftEntry,
+  isLoose,
+  placeDraftComments,
   DraftChange,
   DraftChangeSent,
   draftImagePaths,
@@ -101,6 +106,17 @@ const ImageEntry = z.union([
   }),
 ])
 
+/**
+ * Words in a brainstorm (an idea with no version), which has no version for a range to be in: named
+ * by their block and quoted, with where they start in its plain text for words it has more than once.
+ */
+const Words = z.strictObject({
+  kind: z.literal('words'),
+  block: z.string().max(64),
+  quote: z.string().min(1).max(20_000),
+  start: z.number().int().nonnegative().optional(),
+})
+
 export const IdeaWrite = z.discriminatedUnion('type', [
   z.strictObject({
     type: z.literal('create'),
@@ -138,14 +154,15 @@ export const IdeaWrite = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('dismiss'), reviewer: z.string().min(1).max(300), reason: Note.min(1) }),
   z.strictObject({
     type: z.literal('comment'),
-    /** The version the anchor refers to; it must be the latest. */
-    version: z.number().int().positive(),
+    /** The version the anchor refers to; it must be the latest (0 in a brainstorm). */
+    version: z.number().int().nonnegative(),
     anchor: z.discriminatedUnion('kind', [
       z.strictObject({ kind: z.literal('idea') }),
       z.strictObject({ kind: z.literal('file'), file: z.string() }),
       z.strictObject({ kind: z.literal('section'), section: z.string() }),
       z.strictObject({ kind: z.literal('block'), block: z.string() }),
       z.strictObject({ kind: z.literal('text'), file: z.string(), start: z.number().int(), end: z.number().int() }),
+      Words,
     ]),
     body: z.string().trim().min(1).max(20_000),
     /** Part of your review: only you see it until you submit the review. */
@@ -153,14 +170,17 @@ export const IdeaWrite = z.discriminatedUnion('type', [
   }),
   z.strictObject({
     type: z.literal('suggest'),
-    /** The version the anchor refers to; it must be the latest. */
-    version: z.number().int().positive(),
-    anchor: z.strictObject({
-      kind: z.literal('text'),
-      file: z.string(),
-      start: z.number().int(),
-      end: z.number().int(),
-    }),
+    /** The version the anchor refers to; it must be the latest (0 in a brainstorm). */
+    version: z.number().int().nonnegative(),
+    anchor: z.discriminatedUnion('kind', [
+      z.strictObject({
+        kind: z.literal('text'),
+        file: z.string(),
+        start: z.number().int(),
+        end: z.number().int(),
+      }),
+      Words,
+    ]),
     /** The replacement for the selection's source (suggestionSource): Markdown. */
     new: z.string().max(1_000_000),
     /** Why, if anything: a suggestion can speak for itself. */
@@ -187,7 +207,11 @@ export const IdeaWrite = z.discriminatedUnion('type', [
   /** Deletes a restore point, label and all: by the idea's owner, or someone who made one of its changes. */
   z.strictObject({ type: z.literal('deleteRestorePoint'), point: z.number().int().positive() }),
   /** Commits the draft as one version. */
-  z.strictObject({ type: z.literal('commit') }),
+  z.strictObject({
+    type: z.literal('commit'),
+    /** Turning a brainstorm into an idea: its open comments resolved, not carried into version 1. */
+    dropComments: z.literal(true).optional(),
+  }),
   /**
    * An image uploaded for a page of the draft (docs: Image uploads), its bytes in the file store already
    * (they never pass through here): staged in the draft, at the path chosen for it beside the page.
@@ -408,7 +432,8 @@ type Latest = {
   idea: Idea
   hashes: Map<string, string>
   bytes: Map<string, number>
-  comments: Comment[]
+  /** Its open comments; in a brainstorm (version 0), loose ones, placed in the draft as it's built. */
+  comments: DraftComment[]
 }
 
 /** A write or read the idea refuses, with a code the caller can act on. */
@@ -431,6 +456,25 @@ function needsVersion(meta: { latest: number }): void {
     refuse('invalid', BRAINSTORM)
   }
 }
+
+/** Comments on a version's text: a brainstorm's loose ones left out, for what only a version has. */
+function versioned(comments: DraftComment[]): Comment[] {
+  return comments.filter((c): c is Comment => !isLoose(c))
+}
+
+/** New text, without the IDs it keeps from the draft's documents. */
+function withoutIds(change: Extract<DraftChange, { kind: 'insert' }>): DraftChange {
+  const { ids: _, ...rest } = change
+  return rest
+}
+
+/** When a suggestion was decided: in a version, or in the brainstorm, which had none. */
+function decidedIn(decision: Decision): string {
+  return decision.version === null ? 'in the brainstorm' : `in v${decision.version}`
+}
+
+/** Who a read of the draft is for, when it isn't anyone's: changes are labelled by who made them. */
+const OWNERLESS: Caller = { user: '', bot: null, purpose: 'me' }
 
 /** The latest of an idea with no version (a brainstorm): the empty idea, which the draft is built on. */
 function emptyLatest(): Latest {
@@ -893,7 +937,7 @@ export class IdeaService {
         case 'deleteRestorePoint':
           return await this.#deletePoint(request, write.point)
         case 'commit':
-          return await this.#commit(request)
+          return await this.#commit(request, write.dropComments === true)
         case 'stageImage':
           return await this.#stageImage(request, write)
         case 'reply':
@@ -1407,19 +1451,47 @@ export class IdeaService {
 
   async #comment(request: WriteRequest, write: Extract<IdeaWrite, { type: 'comment' | 'suggest' }>) {
     const meta = await this.#requireMeta()
-    needsVersion(meta)
     if (write.version !== meta.latest) {
-      refuse('stale_version', `comments are made on the latest version, v${meta.latest}`, { latest: meta.latest })
+      refuse(
+        'stale_version',
+        meta.latest === 0
+          ? 'it’s a brainstorm: comments are made on its draft, version 0'
+          : `comments are made on the latest version, v${meta.latest}`,
+        { latest: meta.latest },
+      )
     }
     const latest = await this.#loadLatest()
-    const checked = await this.#core.checkAnchor(this.id, latest.idea, write.anchor as AnchorInput)
-    if (!checked.ok) {
-      refuse('invalid', checked.message)
+    // in a brainstorm, words are named by their block and kept with it as it read (draft-comments.ts)
+    let on = latest.idea
+    let stored: Anchor | DraftAnchor
+    let anchor: Anchor
+    if (meta.latest === 0) {
+      if (write.pending) {
+        refuse('invalid', `a review is of a version: ${BRAINSTORM}`)
+      }
+      if (write.anchor.kind === 'text') {
+        refuse('invalid', 'in a brainstorm, words are named by their paragraph and quoted')
+      }
+      on = (await this.#draftNow(request.caller, false)).derived.built.idea
+      const checked = await this.#core.checkDraftAnchor(this.id, on, write.anchor as DraftAnchorInput)
+      if (!checked.ok) {
+        refuse('invalid', checked.message)
+      }
+      stored = (checked as { anchor: DraftAnchor }).anchor
+      anchor = placeDraftComments(on, [{ id: 'new', loose: stored }])[0]!.anchor!
+    } else {
+      if (write.anchor.kind === 'words') {
+        refuse('invalid', 'words are named by their paragraph only in a brainstorm: give their range in the version')
+      }
+      const checked = await this.#core.checkAnchor(this.id, latest.idea, write.anchor as AnchorInput)
+      if (!checked.ok) {
+        refuse('invalid', checked.message)
+      }
+      stored = anchor = (checked as { anchor: Anchor }).anchor
     }
-    const anchor = (checked as { anchor: Anchor }).anchor
     let suggestion: SuggestionShape | null = null
     if (write.type === 'suggest') {
-      const found = await this.#core.suggestionSource(this.id, latest.idea, anchor)
+      const found = await this.#core.suggestionSource(this.id, on, anchor)
       if (!found.ok) {
         refuse('invalid', found.message)
       }
@@ -1479,7 +1551,7 @@ export class IdeaService {
         .execute()
       await tx
         .insertInto('anchors')
-        .values({ comment: id, version: meta.latest, state: 'exact', anchor: JSON.stringify(anchor) })
+        .values({ comment: id, version: meta.latest, state: 'exact', anchor: JSON.stringify(stored) })
         .execute()
       await tx
         .updateTable('idea')
@@ -1488,7 +1560,7 @@ export class IdeaService {
       // a pending comment tells no one until its review is submitted
       await this.#remember(tx, request.key, result, pending ? [] : events)
     })
-    latest.comments.push({ id, anchor })
+    latest.comments.push(meta.latest === 0 ? { id, loose: stored as DraftAnchor } : { id, anchor })
     if (pending) {
       // only its author sees it, until the review is submitted
       return { result, events: [] }
@@ -1610,13 +1682,16 @@ export class IdeaService {
     const latest = await this.#loadLatest()
     const ids = [...new Set(write.suggestions)]
     const rows = new Map((await this.#suggestions(ids)).map((r) => [r.id, r]))
-    const anchors = new Map(latest.comments.map((c) => [c.id, c.anchor]))
+    if (latest.version === 0) {
+      return this.#acceptInBrainstorm(request, ids, rows)
+    }
+    const anchors = new Map(versioned(latest.comments).map((c) => [c.id, c.anchor]))
     const skipped: Skipped[] = []
     const candidates: Suggestion[] = []
     for (const id of ids) {
       const row = rows.get(id)!
       if (row.decision?.kind === 'accepted') {
-        skipped.push({ id, message: `it was accepted in v${row.decision.version}` })
+        skipped.push({ id, message: `it was accepted ${decidedIn(row.decision)}` })
         continue
       }
       candidates.push({ id, anchor: anchors.get(id) ?? null, old: row.old, new: row.new })
@@ -1624,11 +1699,70 @@ export class IdeaService {
     return this.#acceptIntoDraft(request, candidates, skipped)
   }
 
+  /**
+   * Suggestions accepted in a brainstorm: there's no version for them to wait for, so each changes its
+   * paragraph in the draft at once and is decided then, its thread resolved. In order; one whose text
+   * has changed or gone is skipped, saying why.
+   */
+  async #acceptInBrainstorm(
+    request: WriteRequest,
+    ids: string[],
+    rows: Map<string, { id: string; old: string; new: string; decision: Decision | null }>,
+  ) {
+    const { latest, state, derived } = await this.#draftNow(request.caller)
+    const placed = new Map(derived.built.comments.map((c) => [c.id, c.anchor]))
+    const skipped: Skipped[] = []
+    const candidates: Suggestion[] = []
+    for (const id of ids) {
+      const row = rows.get(id)!
+      if (row.decision?.kind === 'accepted') {
+        skipped.push({ id, message: `it was accepted ${decidedIn(row.decision)}` })
+        continue
+      }
+      candidates.push({ id, anchor: placed.get(id) ?? null, old: row.old, new: row.new })
+    }
+    const made = await this.#core.acceptInDraft(this.id, derived.built.idea, candidates)
+    skipped.push(...made.skipped)
+    const result: WriteResult = { ok: true, value: { kind: 'drafted', accepted: made.accepted, skipped } }
+    if (made.accepted.length === 0) {
+      await this.#transaction((tx) => this.#remember(tx, request.key, result))
+      return { result, events: [] }
+    }
+    const edits = made.edits.map((e, i) => ({
+      key: `+${i}`,
+      change: { kind: 'edit' as const, id: e.id, source: e.source, was: e.was },
+    }))
+    const built = await this.#core.buildDraft(this.id, latest.idea, latest.comments, [
+      ...derived.entries.map(plainEntry),
+      ...edits,
+    ])
+    const problem = edits.map((e) => built.problems[e.key]).find((p) => p !== undefined)
+    if (problem !== undefined) {
+      refuse('conflict', `outdated: ${problem}`)
+    }
+    const next = await this.#nextDraft(request, latest, state, derived, {
+      files: built.files,
+      suggestions: state.suggestions,
+      held: state.held,
+    })
+    const decision: Decision = { kind: 'accepted', by: request.caller, at: this.#now(), version: null }
+    return this.#keepDraft(request, result, next, {
+      also: (tx) => this.#decide(tx, made.accepted, decision),
+      events: [
+        ...made.accepted.map((comment): IdeaEvent => ({
+          name: 'decided',
+          payload: { comment, decision, by: request.caller },
+        })),
+        { name: 'draft', payload: { by: request.caller } },
+      ],
+    })
+  }
+
   async #reject(request: WriteRequest, write: Extract<IdeaWrite, { type: 'reject' }>) {
     await this.#requireMeta()
     const [row] = await this.#suggestions([write.suggestion])
     if (row!.decision?.kind === 'accepted') {
-      refuse('invalid', `${row!.id} was accepted in v${row!.decision.version}; edit the idea to undo it`)
+      refuse('invalid', `${row!.id} was accepted ${decidedIn(row!.decision)}; edit the idea to undo it`)
     }
     const decision: Decision = { kind: 'rejected', by: request.caller, at: this.#now(), version: null }
     const result: WriteResult = { ok: true, value: { kind: 'rejected', comment: row!.id } }
@@ -1787,7 +1921,7 @@ export class IdeaService {
    */
   async #derive(
     idea: Idea,
-    comments: Comment[],
+    comments: DraftComment[],
     state: Pick<DraftState, 'blocks' | 'suggestions' | 'held' | 'authors' | 'moved' | 'fileChanges'>,
     fallback: Caller,
   ): Promise<Derived> {
@@ -1849,7 +1983,7 @@ export class IdeaService {
    */
   async #nextDraft(
     request: WriteRequest,
-    on: { idea: Idea; comments: Comment[] },
+    on: { idea: Idea; comments: DraftComment[] },
     state: DraftState,
     before: Derived,
     next: {
@@ -2652,6 +2786,9 @@ export class IdeaService {
     if (changes.some((c) => c.kind === 'create-file' && c.file !== undefined)) {
       refuse('invalid', 'a new file takes the ID the server gives it: leave out file')
     }
+    if (changes.some((c) => c.kind === 'insert' && c.ids !== undefined)) {
+      refuse('invalid', 'new text takes the IDs the server gives it: leave out ids')
+    }
     await this.#requireMeta()
     const { latest, state, derived } = await this.#draftNow(request.caller)
     // a new file's ID: after every ID the latest version, and the draft, has given
@@ -3079,8 +3216,11 @@ export class IdeaService {
   }
 
   /** Commits the draft as one version. Every change must still apply: outdated ones are undone or redone first. */
-  async #commit(request: WriteRequest) {
+  async #commit(request: WriteRequest, dropComments: boolean) {
     const meta = await this.#requireMeta()
+    if (dropComments && meta.latest !== 0) {
+      refuse('invalid', 'comments are dropped only as a brainstorm becomes an idea')
+    }
     const { latest, derived } = await this.#draftNow(request.caller)
     // an image its text links to, uploaded at last, is a change of its own
     const before = await this.#versionImages(latest.version)
@@ -3125,9 +3265,23 @@ export class IdeaService {
     }))
     const accepted = derived.entries.flatMap((e) => (e.change.kind === 'suggestion' ? [e.change.comment] : []))
     const decision: Decision = { kind: 'accepted', by: request.caller, at: this.#now(), version: meta.latest + 1 }
+    // a brainstorm's open comments, dropped as it becomes an idea: resolved, so any can be reopened
+    const resolve = dropComments
+      ? (
+          await this.#db
+            .selectFrom('comments')
+            .select('id')
+            .where('parent', 'is', null)
+            .where('resolved', '=', 0)
+            .where('pending', 'is', null)
+            .orderBy('id')
+            .execute()
+        ).map((r) => r.id)
+      : []
     return this.#newVersion(request, meta, latest, 'commands', built.idea, built.comments, steps, stepResults, {
       decide: { ids: accepted, decision },
       clearDraft: true,
+      resolve,
     })
   }
 
@@ -3146,12 +3300,12 @@ export class IdeaService {
       write.batch.base === meta.latest
         ? await this.#core.renameFixCommands(this.id, latest.idea, write.batch.steps)
         : []
-    let applied = await this.#core.applyBatch(this.id, latest.idea, latest.comments, {
+    let applied = await this.#core.applyBatch(this.id, latest.idea, versioned(latest.comments), {
       ...write.batch,
       steps: [...write.batch.steps, ...fixes],
     })
     if (!applied.ok && fixes.length > 0) {
-      applied = await this.#core.applyBatch(this.id, latest.idea, latest.comments, write.batch)
+      applied = await this.#core.applyBatch(this.id, latest.idea, versioned(latest.comments), write.batch)
     }
     if (!applied.ok) {
       refuse('conflict', 'some steps no longer apply; re-read the idea and try again', {
@@ -3218,7 +3372,7 @@ export class IdeaService {
     )
 
     const files = write.files.map((f) => ({ ...(f.file ? { file: f.file } : {}), path: f.path, content: f.content }))
-    const applied = await this.#core.applyUpload(this.id, latest.idea, latest.comments, {
+    const applied = await this.#core.applyUpload(this.id, latest.idea, versioned(latest.comments), {
       files,
       ...(write.deleted ? { deleted: write.deleted } : {}),
     })
@@ -3265,6 +3419,8 @@ export class IdeaService {
       overwriteDraft?: boolean
       /** Images uploaded with it (a sync's): first in line for its Markdown's references */
       images?: VersionImageEntry[]
+      /** Comment threads it resolves (a brainstorm's, dropped as it becomes an idea). */
+      resolve?: string[]
     } = {},
   ) {
     const number = meta.latest + 1
@@ -3382,8 +3538,15 @@ export class IdeaService {
       // a new version is what the draft is built on: editors read it again
       { name: 'draft', payload: { by: request.caller } },
       ...(point?.fresh ? [{ name: 'restorePoints' as const, payload: { by: request.caller } }] : []),
+      ...(more.resolve ?? []).map((comment): IdeaEvent => ({
+        name: 'resolved',
+        payload: { comment, resolved: true, by: request.caller },
+      })),
     ]
     await this.#transaction(async (tx) => {
+      if (more.resolve?.length) {
+        await tx.updateTable('comments').set({ resolved: 1 }).where('id', 'in', more.resolve).execute()
+      }
       await this.#insertVersion(tx, {
         number,
         // a brainstorm's first commit: version 1 is where the idea starts
@@ -3604,6 +3767,11 @@ export class IdeaService {
     const v = await this.#versionNumber(version)
     const rows = await Q.comments(this.#db, { version: v, ...(viewer ? { viewer } : {}) })
     const anchors = new Map((await Q.anchors(this.#db, { version: v })).map((a) => [a.comment, a]))
+    // a brainstorm's comments are where the draft as it stands has them
+    const placed =
+      v === 0
+        ? new Map((await this.#draftNow(OWNERLESS, false)).derived.built.comments.map((c) => [c.id, c] as const))
+        : null
     const last = new Map(
       (
         await this.#db
@@ -3611,6 +3779,8 @@ export class IdeaService {
           .select((eb) => ['comment', eb.fn.max('version').as('version')])
           .where('state', '!=', 'outdated')
           .where('version', '<=', v)
+          // a brainstorm's places (version 0) are in its draft, which isn't kept: never a version to show
+          .where('version', '>', 0)
           .groupBy('comment')
           .execute()
       ).map((r) => [r.comment, Number(r.version)]),
@@ -3627,6 +3797,7 @@ export class IdeaService {
               .where('comment', 'in', outdated)
               .where('state', '!=', 'outdated')
               .where('version', '<=', v)
+              .where('version', '>', 0)
               .execute()
           )
             .filter((a) => a.anchor !== null && Number(a.version) === last.get(a.comment))
@@ -3682,6 +3853,21 @@ export class IdeaService {
       .filter((r) => !r.parent)
       .map((r) => {
         const at = anchors.get(r.id)
+        if (placed) {
+          const here = placed.get(r.id)
+          return {
+            ...shape(r),
+            resolved: r.resolved === 1,
+            state: here?.state ?? 'outdated',
+            anchor: here?.anchor ?? null,
+            lastVersion: here?.anchor ? 0 : null,
+            lastAnchor: null,
+            lastUnit: null,
+            addressedIn: [],
+            suggestion: suggestionOf(r, v, false),
+            replies: (replies.get(r.id) ?? []).map(shape),
+          }
+        }
         return {
           ...shape(r),
           resolved: r.resolved === 1,
@@ -3731,7 +3917,8 @@ export class IdeaService {
       })),
       changes: entries.map((e) => ({
         key: e.key,
-        change: e.change,
+        // the IDs new text keeps are the server's own: a change read here can be sent back as it is
+        change: e.change.kind === 'insert' && e.change.ids ? withoutIds(e.change) : e.change,
         by: e.by,
         at: e.at,
         authors: e.authors,
@@ -3792,7 +3979,7 @@ export class IdeaService {
     }
     await this.#requireMeta()
     const latest = await this.#loadLatest()
-    const applied = await this.#core.applyBatch(this.id, latest.idea, latest.comments, parsed.data)
+    const applied = await this.#core.applyBatch(this.id, latest.idea, versioned(latest.comments), parsed.data)
     if (!applied.ok) {
       return {
         ok: false as const,
@@ -3919,12 +4106,6 @@ export class IdeaService {
     if (this.#latest?.version === meta.latest) {
       return this.#latest
     }
-    if (meta.latest === 0) {
-      this.#latest = emptyLatest()
-      return this.#latest
-    }
-    const idea = await this.#loadIdea(meta.latest)
-    const manifest = await this.#manifest(meta.latest)
     const rows = await this.#db
       .selectFrom('anchors as a')
       .innerJoin('comments as c', 'c.id', 'a.comment')
@@ -3936,6 +4117,16 @@ export class IdeaService {
       .orderBy('c.created_at')
       .orderBy('c.id')
       .execute()
+    if (meta.latest === 0) {
+      // a brainstorm's comments are where they were made in its draft
+      this.#latest = {
+        ...emptyLatest(),
+        comments: rows.map((r) => ({ id: r.comment, loose: JSON.parse(r.anchor!) as DraftAnchor })),
+      }
+      return this.#latest
+    }
+    const idea = await this.#loadIdea(meta.latest)
+    const manifest = await this.#manifest(meta.latest)
     this.#latest = {
       version: meta.latest,
       idea,

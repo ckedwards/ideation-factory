@@ -37,6 +37,9 @@ export class WorkerPool implements CoreRunner {
   outline: CoreRunner['outline'] = (key, ...args) => this.#call(key, 'outline', args) as never
   createIdea: CoreRunner['createIdea'] = (key, ...args) => this.#call(key, 'createIdea', args) as never
   checkAnchor: CoreRunner['checkAnchor'] = (key, ...args) => this.#call(key, 'checkAnchor', args) as never
+  checkDraftAnchor: CoreRunner['checkDraftAnchor'] = (key, ...args) =>
+    this.#call(key, 'checkDraftAnchor', args) as never
+  acceptInDraft: CoreRunner['acceptInDraft'] = (key, ...args) => this.#call(key, 'acceptInDraft', args) as never
   suggestionSource: CoreRunner['suggestionSource'] = (key, ...args) =>
     this.#call(key, 'suggestionSource', args) as never
   buildDraft: CoreRunner['buildDraft'] = (key, ...args) => this.#call(key, 'buildDraft', args) as never

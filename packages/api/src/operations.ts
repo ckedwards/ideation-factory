@@ -36,6 +36,7 @@ import {
   StepResult,
   VersionParam,
   VersionResult,
+  Words,
   InboxReason,
   Team,
 } from './schemas.ts'
@@ -337,7 +338,7 @@ export const operations = {
     mcp: true,
     summary: 'List comments',
     description:
-      'Every comment thread as of a version (the latest by default): where it is anchored there and its state, replies, whether it is resolved, and which versions addressed it.',
+      'Every comment thread as of a version (the latest by default): where it is anchored there and its state, replies, whether it is resolved, and which versions addressed it. In a brainstorm (an idea with no version yet: latest 0), each is where it is in the draft as it stands.',
     method: 'GET',
     path: '/ideas/{idea}/comments',
     kind: 'read',
@@ -350,13 +351,13 @@ export const operations = {
     mcp: true,
     summary: 'Comment',
     description:
-      "Comments on the idea as a whole, a file, a section (by its heading's ID), a block (by its ID: a paragraph, a list item, a table, code or a quote, from show_blocks) or a range of a file's plain text (from show_blocks), on the latest version. A block's comment follows the block through edits and moves, and is outdated once it's deleted. With `pending`, it's part of your review: only you see it until you submit the review with review_idea, so the author gets one review instead of a stream of comments. If the idea has moved on, it's refused with stale_version: read it again.",
+      "Comments on the idea as a whole, a file, a section (by its heading's ID), a block (by its ID: a paragraph, a list item, a table, code or a quote, from show_blocks) or a range of a file's plain text (from show_blocks), on the latest version. A block's comment follows the block through edits and moves, and is outdated once it's deleted. With `pending`, it's part of your review: only you see it until you submit the review with review_idea, so the author gets one review instead of a stream of comments. If the idea has moved on, it's refused with stale_version: read it again. In a brainstorm (latest 0), send version 0 and name words by their block in the draft and quoted (`words`, from get_draft): the comment stays on them as people type, and goes into version 1 with them.",
     method: 'POST',
     path: '/ideas/{idea}/comments',
     kind: 'write',
     input: z.strictObject({
       idea: IdeaId,
-      version: z.number().int().positive(),
+      version: z.number().int().nonnegative(),
       anchor: AnchorInput,
       body: z.string().trim().min(1).max(20_000),
       /** Part of your review: only you see it until you submit the review (review_idea). */
@@ -401,19 +402,22 @@ export const operations = {
     mcp: true,
     summary: 'Suggest an edit',
     description:
-      "Suggests a replacement for a range of a file's plain text (from show_blocks), on the latest version: a comment that carries a change. What it replaces is the range's Markdown source, widened to whole formatting where the range cuts through it; the answer says what that is, so send `new` as its replacement. Anyone who can comment can suggest; people with edit access accept or reject. If the idea has moved on, it's refused with stale_version: read it again.",
+      "Suggests a replacement for a range of a file's plain text (from show_blocks), on the latest version: a comment that carries a change. What it replaces is the range's Markdown source, widened to whole formatting where the range cuts through it; the answer says what that is, so send `new` as its replacement. Anyone who can comment can suggest; people with edit access accept or reject. If the idea has moved on, it's refused with stale_version: read it again. In a brainstorm (latest 0), send version 0 and the words by their block and quoted (`words`); accepting it there changes the draft at once.",
     method: 'POST',
     path: '/ideas/{idea}/suggestions',
     kind: 'write',
     input: z.strictObject({
       idea: IdeaId,
-      version: z.number().int().positive(),
-      anchor: z.strictObject({
-        kind: z.literal('text'),
-        file: FileId,
-        start: z.number().int().nonnegative(),
-        end: z.number().int().positive(),
-      }),
+      version: z.number().int().nonnegative(),
+      anchor: z.discriminatedUnion('kind', [
+        z.strictObject({
+          kind: z.literal('text'),
+          file: FileId,
+          start: z.number().int().nonnegative(),
+          end: z.number().int().positive(),
+        }),
+        Words,
+      ]),
       /** The replacement, as Markdown. */
       new: z.string().max(1_000_000),
       /** Why, if it needs saying. */
@@ -580,11 +584,15 @@ export const operations = {
     mcp: true,
     summary: 'Commit the draft',
     description:
-      "Makes the draft one new version, a step for each command, and resolves the suggestions in it as accepted. Every change must still apply: if any is outdated, it's refused with conflict, naming them, and nothing changes. Needs edit access.",
+      "Makes the draft one new version, a step for each command, and resolves the suggestions in it as accepted. Every change must still apply: if any is outdated, it's refused with conflict, naming them, and nothing changes. In a brainstorm it makes version 1, turning it into an idea; its open comments go into version 1 on their text, or, with `dropComments`, are resolved. Needs edit access.",
     method: 'POST',
     path: '/ideas/{idea}/draft/commit',
     kind: 'write',
-    input: z.strictObject({ idea: IdeaId }),
+    input: z.strictObject({
+      idea: IdeaId,
+      /** Turning a brainstorm into an idea: resolve its open comments rather than carry them into version 1. */
+      dropComments: z.boolean().optional(),
+    }),
     output: VersionResult,
   }),
 

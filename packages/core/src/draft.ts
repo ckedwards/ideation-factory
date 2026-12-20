@@ -26,6 +26,7 @@ import { z } from 'zod'
 import { type Command, Position, TextPlace } from './batch.ts'
 import { blockEdit } from './edit.ts'
 import { worse } from './follow.ts'
+import { type DraftComment, isLoose, placeDraftComments } from './draft-comments.ts'
 import type { Anchor, AnchorState, Comment, CommentOutcome, Idea } from './idea.ts'
 import { parseMarkdown, type UnitKind } from './markdown.ts'
 import { suggestionCommand } from './suggest.ts'
@@ -41,7 +42,17 @@ export const DraftChange = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('edit'), id: BlockId, source: Source, was: Source }),
   /** A block, or a heading and its section. */
   z.strictObject({ kind: z.literal('delete'), id: BlockId, was: Source }),
-  z.strictObject({ kind: z.literal('insert'), at: Position, markdown: Source.min(1) }),
+  /**
+   * New text. `ids`: the IDs its blocks have in the draft's documents, in order (null for text that
+   * has none yet), so new text keeps them from one build of the draft to the next. The server's own:
+   * worked out from the documents (changes.ts), never sent.
+   */
+  z.strictObject({
+    kind: z.literal('insert'),
+    at: Position,
+    markdown: Source.min(1),
+    ids: z.array(BlockId.nullable()).max(100_000).optional(),
+  }),
   /** A block, or a heading and its section, to a new place, perhaps in another file; its comments go with it. */
   z.strictObject({ kind: z.literal('move'), id: BlockId, to: Position, was: Source }),
   /** Some of a block's text (`old`, once in it) into a block; `was`, both blocks as the change was made against. */
@@ -131,18 +142,26 @@ export interface BuiltDraft {
   comments: CommentOutcome[]
 }
 
-/** The draft on `base`, the latest version, with its open comments. */
-export function buildDraft(base: Idea, comments: Comment[], entries: DraftEntry[]): BuiltDraft {
+/**
+ * The draft on `base`, the latest version, with its open comments. In an idea with no version, its
+ * comments are loose: each is placed in the draft once it's built (draft-comments.ts).
+ */
+export function buildDraft(base: Idea, all: DraftComment[], entries: DraftEntry[]): BuiltDraft {
+  const comments = all.filter((c): c is Comment => !isLoose(c))
+  const loose = all.filter(isLoose)
   const problems: Record<string, string> = {}
   const commands: Command[] = []
   const owners: string[] = []
   const madeBy = new Map<string, string>()
   const fileMadeBy = new Map<string, string>()
   const deleted: DeletedFile[] = []
+  // new text keeps the IDs its blocks have in the documents, so IDs given afresh start after them
+  const kept = entries.flatMap(({ change }) => (change.kind === 'insert' ? (change.ids ?? []) : []))
+  const after = Math.max(0, ...kept.map((id) => (id ? Number(id.slice(1)) : 0))) + 1
   // comments as they go: where each is now, and the worst that's happened to it
   let anchors = new Map<string, Anchor | null>(comments.map((c) => [c.id, c.anchor]))
   const states = new Map<string, AnchorState>(comments.map((c) => [c.id, 'exact']))
-  let idea = base
+  let idea = after > base.nextId ? { ...base, nextId: after } : base
 
   for (const { key, change } of entries) {
     const built = commandsFor(idea, anchors, change)
@@ -160,6 +179,9 @@ export function buildDraft(base: Idea, comments: Comment[], entries: DraftEntry[
       continue
     }
     const before = new Set(idea.files.flatMap((f) => f.unitIds))
+    if (change.kind === 'insert' && change.ids) {
+      applied.idea = keepIds(applied.idea, before, change.ids)
+    }
     for (const id of applied.idea.files.flatMap((f) => f.unitIds)) {
       if (!before.has(id)) {
         madeBy.set(id, madeBy.get(id) ?? key)
@@ -224,11 +246,42 @@ export function buildDraft(base: Idea, comments: Comment[], entries: DraftEntry[
     owners,
     deleted,
     problems,
-    comments: comments.map((c) => ({
-      id: c.id,
-      state: states.get(c.id) ?? 'exact',
-      anchor: anchors.get(c.id) ?? null,
-    })),
+    comments: [
+      ...comments.map((c) => ({
+        id: c.id,
+        state: states.get(c.id) ?? 'exact',
+        anchor: anchors.get(c.id) ?? null,
+      })),
+      ...placeDraftComments(idea, loose),
+    ],
+  }
+}
+
+/**
+ * The blocks an insert made (those not `before`, in order) given the IDs it says they have, where
+ * it made as many as it names, each is the same kind (a heading's ID is a section's), and the ID
+ * isn't taken.
+ */
+function keepIds(idea: Idea, before: Set<string>, ids: Array<string | null>): Idea {
+  const made = idea.files.flatMap((f) => f.unitIds.filter((id) => !before.has(id)))
+  if (made.length !== ids.length) {
+    return idea
+  }
+  const taken = new Set(idea.files.flatMap((f) => f.unitIds))
+  const rename = new Map<string, string>()
+  made.forEach((id, i) => {
+    const want = ids[i]
+    if (want && want[0] === id[0] && !taken.has(want)) {
+      rename.set(id, want)
+      taken.add(want)
+    }
+  })
+  if (rename.size === 0) {
+    return idea
+  }
+  return {
+    ...idea,
+    files: idea.files.map((f) => ({ ...f, unitIds: f.unitIds.map((id) => rename.get(id) ?? id) })),
   }
 }
 

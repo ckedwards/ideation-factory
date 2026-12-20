@@ -33,6 +33,18 @@ export const Anchor = z.discriminatedUnion('kind', [
   }),
 ])
 
+/**
+ * Words in a brainstorm, which has no version for a range to be in: the block they're in (its ID, from
+ * get_draft) and the words, quoted, with where they start in the block's plain text when it has them
+ * more than once.
+ */
+export const Words = z.strictObject({
+  kind: z.literal('words'),
+  block: z.string().max(64),
+  quote: z.string().min(1).max(20_000),
+  start: z.number().int().nonnegative().optional(),
+})
+
 export const AnchorInput = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('idea') }),
   z.strictObject({ kind: z.literal('file'), file: FileId }),
@@ -44,6 +56,7 @@ export const AnchorInput = z.discriminatedUnion('kind', [
     start: z.number().int().nonnegative(),
     end: z.number().int().positive(),
   }),
+  Words,
 ])
 
 export const AnchorState = z.enum(['exact', 'moved', 'changed', 'outdated'])

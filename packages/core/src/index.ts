@@ -34,6 +34,17 @@ export {
   ImageRename,
   unitSource,
 } from './draft.ts'
+export {
+  acceptInDraft,
+  checkDraftAnchor,
+  type DraftAnchor,
+  type DraftAnchorInput,
+  type DraftComment,
+  isLoose,
+  type LooseComment,
+  placeDraftComments,
+  WORDS_CHANGED,
+} from './draft-comments.ts'
 export { type BlockEdit, blockEdit } from './edit.ts'
 export {
   filesInFolder,

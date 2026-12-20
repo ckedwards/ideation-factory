@@ -263,13 +263,13 @@ describe('a brainstorm’s draft', () => {
 })
 
 describe('what needs a version', () => {
-  test('is refused in a brainstorm: status, reviews, comments, edits and uploads', async () => {
+  test('is refused in a brainstorm: status, reviews, pending comments, edits and uploads', async () => {
     const { write } = await brainstorm()
     const refused = { ok: false, error: { code: 'invalid', message: expect.stringContaining('turn it into an idea') } }
     expect(await write({ type: 'status', status: 'requesting-review' })).toMatchObject(refused)
     expect(await write({ type: 'review', version: 1, verdict: 'approve' }, MAYA)).toMatchObject(refused)
     expect(
-      await write({ type: 'comment', version: 1, anchor: { kind: 'idea' }, body: 'Looks good.' }, MAYA),
+      await write({ type: 'comment', version: 0, anchor: { kind: 'idea' }, body: 'Looks good.', pending: true }, MAYA),
     ).toMatchObject(refused)
     expect(
       await write({
@@ -367,5 +367,269 @@ describe('turning a brainstorm into an idea', () => {
     expect(value(await write({ type: 'review', version: 3, verdict: 'approve' }, MAYA))).toMatchObject({
       kind: 'review',
     })
+  })
+})
+
+describe('comments in a brainstorm', () => {
+  const say = (anchor: unknown, body = 'Is this right?') => ({ type: 'comment', version: 0, anchor, body })
+
+  test('are made on its words, by their paragraph and quote, and read where the draft has them', async () => {
+    const { service: s } = await brainstorm()
+    const fox = await blockOf(s, 'The quick')
+    const made = await s.write({ key: 'c', caller: MAYA, write: say({ kind: 'words', block: fox, quote: 'brown' }) })
+    expect(made.result).toEqual({ ok: true, value: { kind: 'comment', comment: 'c1' } })
+    const shown = { kind: 'text', file: 'f1', start: 15, end: 20, quote: 'brown' } as const
+    expect(made.events).toMatchObject([
+      { name: 'comment', payload: { thread: { id: 'c1', version: 0, state: 'exact', anchor: shown } } },
+    ])
+    expect(await s.comments()).toMatchObject([{ id: 'c1', version: 0, state: 'exact', anchor: shown }])
+    expect((await s.draft()).comments).toEqual([{ id: 'c1', state: 'exact', anchor: shown }])
+  })
+
+  test('on the brainstorm as a whole, a page, a section or a paragraph', async () => {
+    const { service: s, write } = await brainstorm()
+    const fox = await blockOf(s, 'The quick')
+    const heading = await blockOf(s, '# Plan')
+    value(await write(say({ kind: 'idea' }), MAYA))
+    value(await write(say({ kind: 'file', file: 'f2' }), MAYA))
+    value(await write(say({ kind: 'section', section: heading }), MAYA))
+    value(await write(say({ kind: 'block', block: fox }), MAYA))
+    expect((await s.comments()).map((c) => [c.state, c.anchor!.kind])).toEqual([
+      ['exact', 'idea'],
+      ['exact', 'file'],
+      ['exact', 'section'],
+      ['exact', 'block'],
+    ])
+  })
+
+  test('words that have changed since are refused, and so is a range of the page’s text', async () => {
+    const { service: s, write } = await brainstorm()
+    const fox = await blockOf(s, 'The quick')
+    expect(await write(say({ kind: 'words', block: fox, quote: 'purple' }), MAYA)).toEqual({
+      ok: false,
+      error: { code: 'invalid', message: 'That text has changed. Select it again.' },
+    })
+    expect(await write(say({ kind: 'text', file: 'f1', start: 15, end: 20 }), MAYA)).toMatchObject({
+      ok: false,
+      error: { code: 'invalid' },
+    })
+    expect(await write({ ...say({ kind: 'idea' }), version: 1 }, MAYA)).toMatchObject({
+      ok: false,
+      error: { code: 'stale_version' },
+    })
+  })
+
+  test('stay on their words as people type around them, and are outdated when they’re rewritten', async () => {
+    const { service: s, write } = await brainstorm()
+    const fox = await blockOf(s, 'The quick')
+    value(await write(say({ kind: 'words', block: fox, quote: 'brown' }), MAYA))
+    const typed = value(
+      await write({
+        type: 'draft',
+        changes: [{ kind: 'edit', id: fox, source: 'Then the quick brown fox ran off.', was: 'The quick brown fox.' }],
+      }),
+    ) as { keys: string[] }
+    expect((await s.comments())[0]).toMatchObject({ state: 'exact', anchor: { quote: 'brown', start: 20 } })
+
+    value(
+      await write({
+        type: 'draft',
+        changes: [{ kind: 'edit', id: fox, source: 'A slow red dog.', was: 'Then the quick brown fox ran off.' }],
+      }),
+    )
+    expect((await s.comments())[0]).toMatchObject({ state: 'outdated', anchor: null })
+    expect(typed.keys).toHaveLength(1)
+  })
+
+  test('a suggested edit reads what it replaces from the draft, and accepting it changes the draft at once', async () => {
+    const { service: s, write } = await brainstorm()
+    const fox = await blockOf(s, 'The quick')
+    const suggested = await s.write({
+      key: 'sg',
+      caller: MAYA,
+      write: {
+        type: 'suggest',
+        version: 0,
+        anchor: { kind: 'words', block: fox, quote: 'brown' },
+        new: 'red',
+        body: '',
+      },
+    })
+    expect(suggested.result).toEqual({ ok: true, value: { kind: 'suggestion', comment: 'c1', old: 'brown' } })
+
+    const accepted = await s.write({ key: 'ac', caller: OWNER, write: { type: 'accept', suggestions: ['c1'] } })
+    expect(accepted.result).toEqual({ ok: true, value: { kind: 'drafted', accepted: ['c1'], skipped: [] } })
+    expect(accepted.events).toContainEqual({
+      name: 'decided',
+      payload: {
+        comment: 'c1',
+        decision: { kind: 'accepted', by: OWNER, at: expect.any(Number), version: null },
+        by: OWNER,
+      },
+    })
+    expect((await s.draft()).files[0]!.content).toBe('# Plan\n\nThe quick red fox.\n')
+    const [thread] = await s.comments()
+    expect(thread).toMatchObject({ resolved: true, suggestion: { decision: { kind: 'accepted', version: null } } })
+    // accepted already
+    expect(value(await write({ type: 'accept', suggestions: ['c1'] }))).toEqual({
+      kind: 'drafted',
+      accepted: [],
+      skipped: [{ id: 'c1', message: 'it was accepted in the brainstorm' }],
+    })
+  })
+
+  test('a suggested edit can be rejected', async () => {
+    const { service: s, write } = await brainstorm()
+    const fox = await blockOf(s, 'The quick')
+    value(
+      await write(
+        { type: 'suggest', version: 0, anchor: { kind: 'words', block: fox, quote: 'brown' }, new: 'red', body: '' },
+        MAYA,
+      ),
+    )
+    value(await write({ type: 'reject', suggestion: 'c1' }))
+    expect((await s.draft()).files[0]!.content).toBe(PLAN)
+    expect((await s.comments())[0]).toMatchObject({ suggestion: { decision: { kind: 'rejected' } } })
+  })
+
+  test('follow their text through other people’s typing, into version 1, and on to version 2', async () => {
+    const { service: s, write } = await brainstorm()
+    const fox = await blockOf(s, 'The quick')
+    value(await write(say({ kind: 'words', block: fox, quote: 'brown' }), MAYA))
+    value(
+      await write(
+        {
+          type: 'suggest',
+          version: 0,
+          anchor: { kind: 'words', block: fox, quote: 'fox' },
+          new: 'hare',
+          body: 'Faster.',
+        },
+        MAYA,
+      ),
+    )
+    // someone else types around them
+    value(
+      await write({
+        type: 'draft',
+        changes: [{ kind: 'edit', id: fox, source: 'So the quick brown fox.', was: 'The quick brown fox.' }],
+      }),
+    )
+    value(await write({ type: 'commit' }))
+    const v1 = await s.comments(1)
+    expect(v1.map((c) => [c.id, c.version, c.state, c.anchor])).toEqual([
+      ['c1', 0, 'exact', { kind: 'text', file: 'f1', start: 18, end: 23, quote: 'brown' }],
+      ['c2', 0, 'exact', { kind: 'text', file: 'f1', start: 24, end: 27, quote: 'fox' }],
+    ])
+    // an open suggested edit stays open, and is accepted as in any idea
+    expect(v1[1]!.suggestion).toMatchObject({ old: 'fox', new: 'hare', decision: null })
+    expect(value(await write({ type: 'accept', suggestions: ['c2'] }))).toMatchObject({ accepted: ['c2'] })
+    expect(value(await write({ type: 'commit' }))).toMatchObject({ version: 2 })
+    expect((await s.file(2, 'f1'))!.content).toBe('# Plan\n\nSo the quick brown hare.\n')
+    expect((await s.comments(2)).map((c) => [c.id, c.state, c.anchor?.kind ?? null])).toEqual([
+      ['c1', 'exact', 'text'],
+      ['c2', expect.any(String), expect.anything()],
+    ])
+    expect((await s.comments(2))[1]!.suggestion).toMatchObject({ decision: { kind: 'accepted', version: 2 } })
+  })
+
+  test('turning it into an idea can drop them: they’re resolved, not deleted', async () => {
+    const { service: s, write } = await brainstorm()
+    value(await write(say({ kind: 'idea' }), MAYA))
+    value(await write(say({ kind: 'file', file: 'f1' }), MAYA))
+    value(await write({ type: 'resolve', comment: 'c2', resolved: true }))
+    const committed = await s.write({ key: 'commit', caller: OWNER, write: { type: 'commit', dropComments: true } })
+    expect(committed.result).toMatchObject({ ok: true, value: { version: 1 } })
+    expect(committed.events).toContainEqual({ name: 'resolved', payload: { comment: 'c1', resolved: true, by: OWNER } })
+    expect((await s.comments(1)).map((c) => [c.id, c.resolved])).toEqual([
+      ['c1', true],
+      ['c2', true],
+    ])
+    // and only a brainstorm's
+    expect(await write({ type: 'commit', dropComments: true })).toMatchObject({
+      ok: false,
+      error: { code: 'invalid', message: expect.stringContaining('only as a brainstorm') },
+    })
+  })
+})
+
+describe('a brainstorm’s paragraphs keep their IDs, so comments stay on them', () => {
+  const say = (anchor: unknown) => ({ type: 'comment', version: 0, anchor, body: 'Hm.' })
+
+  test('when a paragraph is added on an earlier page through the API', async () => {
+    const { service: s, write } = await brainstorm()
+    const notes = await blockOf(s, 'Notes.')
+    const fox = await blockOf(s, 'The quick')
+    value(await write(say({ kind: 'block', block: notes }), MAYA))
+    value(
+      await write({ type: 'draft', changes: [{ kind: 'insert', at: { after: fox }, markdown: 'A new paragraph.' }] }),
+    )
+    expect(await blockOf(s, 'Notes.')).toBe(notes)
+    expect((await s.comments())[0]).toMatchObject({
+      state: 'exact',
+      anchor: { kind: 'block', file: 'f2', block: notes },
+    })
+  })
+
+  test('when a paragraph before it is deleted: a comment on that one is outdated, not moved', async () => {
+    const { service: s, write } = await brainstorm()
+    const notes = await blockOf(s, 'Notes.')
+    const fox = await blockOf(s, 'The quick')
+    value(await write(say({ kind: 'block', block: fox }), MAYA))
+    value(await write(say({ kind: 'block', block: notes }), MAYA))
+    value(await write({ type: 'draft', changes: [{ kind: 'delete', id: fox, was: 'The quick brown fox.' }] }))
+    expect(
+      (await s.comments()).map((c) => [c.id, c.state, c.anchor && 'block' in c.anchor ? c.anchor.block : null]),
+    ).toEqual([
+      ['c1', 'outdated', null],
+      ['c2', 'exact', notes],
+    ])
+  })
+
+  test('when a paragraph is typed before it in the editor', async () => {
+    const { service: s, write } = await brainstorm()
+    const fox = await blockOf(s, 'The quick')
+    value(await write(say({ kind: 'words', block: fox, quote: 'brown' }), MAYA))
+    const { pageDocument, Transform } = await import('@ideaf/ui/editor/model')
+    const { schema } = await pageDocument(PLAN, [])
+    const opened = (await s.openDraftFile('f1'))!
+    const doc = schema.nodeFromJSON(opened.doc)
+    // a new paragraph after the heading, before the fox
+    const tr = new Transform(doc).insert(
+      doc.child(0).nodeSize,
+      schema.nodes.paragraph!.create(null, schema.text('First.')),
+    )
+    const sent = await s.typing({
+      file: 'f1',
+      version: opened.version,
+      steps: tr.steps.map((step) => step.toJSON()),
+      client: 'c1',
+      caller: OWNER,
+    })
+    expect(sent.result).toMatchObject({ kind: 'taken' })
+    expect((await s.draft()).files[0]!.content).toBe('# Plan\n\nFirst.\n\nThe quick brown fox.\n')
+    expect(await blockOf(s, 'The quick')).toBe(fox)
+    expect((await s.comments())[0]).toMatchObject({ state: 'exact', anchor: { quote: 'brown', start: 22 } })
+  })
+
+  test('a comment outdated when it becomes an idea lists as outdated in version 1, with nowhere it was', async () => {
+    const { service: s, write } = await brainstorm()
+    const notes = await blockOf(s, 'Notes.')
+    value(await write(say({ kind: 'block', block: notes }), MAYA))
+    value(await write(say({ kind: 'words', block: notes, quote: 'Notes' }), MAYA))
+    value(await write({ type: 'draft', changes: [{ kind: 'delete', id: notes, was: 'Notes.' }] }))
+    value(await write({ type: 'commit' }))
+    expect((await s.comments(1)).map((c) => [c.id, c.state, c.anchor, c.lastVersion, c.lastAnchor])).toEqual([
+      ['c1', 'outdated', null, null, null],
+      ['c2', 'outdated', null, null, null],
+    ])
+    expect(await s.comments()).toHaveLength(2)
+  })
+
+  test('new text can’t be given IDs by a client', async () => {
+    const { write } = await brainstorm()
+    expect(
+      await write({ type: 'draft', changes: [{ kind: 'insert', at: { end: 'f1' }, markdown: 'More.', ids: ['b90'] }] }),
+    ).toMatchObject({ ok: false, error: { code: 'invalid' } })
   })
 })
