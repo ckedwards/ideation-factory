@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { markdownTree } from '@ideaf/core'
-import { type CommentInfo, MarkdownView, RelativeTime } from '@ideaf/ui'
+import { Button, type CommentInfo, MarkdownView, RelativeTime, StatusPill } from '@ideaf/ui'
 import { maya, NOW, riley, sam } from '@ideaf/ui/fixtures'
 import { expect, fn, waitFor, within } from 'storybook/test'
+import type { EditingView } from './editing.tsx'
 import { type FocusPage, FocusView, type FocusViewProps } from './FocusView.tsx'
 
 const offline = `# Offline mode for the field app
@@ -383,8 +384,31 @@ export const ScrollToTheLastSection: Story = {
 }
 
 /**
- * Editing the draft here: Edit opens it, every sheet in the editor (a stand-in for DraftEditor, which
- * needs the server), the draft's actions in the top line in place of the comments' switch.
+ * A page's file in the editor: a stand-in for DraftEditor, which needs the server, with its comments'
+ * marks as the view says (each a highlight that selects its comment).
+ */
+function StandIn(props: { page: string; view?: EditingView | undefined }) {
+  return (
+    <div>
+      {/* a paragraph each, apart, as text would have them */}
+      {props.view?.shown.map((c) => (
+        <p key={c.id} style={{ minHeight: '12rem' }}>
+          <mark
+            data-comment-id={c.id}
+            className={props.view?.active === c.id ? 'is-active' : undefined}
+            onClick={() => props.view?.onSelect?.(c.id)}
+          >
+            {c.id}
+          </mark>
+        </p>
+      ))}
+      <textarea aria-label={`Editing ${props.page}`} defaultValue="…" />
+    </div>
+  )
+}
+
+/**
+ * Editing the draft here: Edit opens it, every sheet in the editor, the draft's actions in the top line.
  */
 function Editing(props: FocusViewProps & { onClose: () => void }) {
   const [open, setOpen] = useState(false)
@@ -397,7 +421,7 @@ function Editing(props: FocusViewProps & { onClose: () => void }) {
         open: open
           ? {
               label: 'Editing the draft, on v1',
-              sheet: (page) => <textarea aria-label={`Editing ${page}`} defaultValue="…" />,
+              sheet: (page, view) => <StandIn page={page} view={view} />,
               actions: <button type="button">Commit as v2</button>,
               close: async () => {
                 props.onClose()
@@ -411,8 +435,9 @@ function Editing(props: FocusViewProps & { onClose: () => void }) {
   )
 }
 
-// Edit opens the draft: each sheet's file in the editor, the comments' switch and threads gone, the
-// draft's actions in the top line and nothing beside the sheets; leaving saves and shuts the editor first
+// Edit opens the draft: each sheet's file in the editor, its comments marked in it, the draft's
+// actions in the top line; the comments follow their switch as they do while reading, beside the
+// sheets; leaving saves and shuts the editor first
 export const EditingTheDraft: Story = {
   args: { onClose: fn() } as never,
   render: (args) => <Editing {...(args as unknown as FocusViewProps & { onClose: () => void })} />,
@@ -423,13 +448,132 @@ export const EditingTheDraft: Story = {
     await expect(view.getByText('Editing the draft, on v1')).toBeVisible()
     await expect(view.getByRole('textbox', { name: 'Editing f1' })).toBeVisible()
     await expect(view.getByRole('textbox', { name: 'Editing f2' })).toBeVisible()
-    // the actions in the top line, and nothing beside the sheets: no panel, no comments
     await expect(view.getByRole('button', { name: 'Commit as v2' })).toBeVisible()
     await expect(view.queryByRole('complementary', { name: 'The draft' })).toBeNull()
-    await expect(view.queryByRole('radiogroup', { name: 'Comments' })).toBeNull()
-    await expect(region().querySelector('.comment-gutter')).toBeNull()
+    // the comments still beside the sheets, each marked in its editor
+    const notes = within(view.getByRole('complementary', { name: 'Comments on offline.md' }))
+    await waitFor(() => expect(notes.getByText(/Name the months/)).toBeVisible())
+    await expect(region().querySelector('.focus-editor mark[data-comment-id="c1"]')).not.toBeNull()
+    // the file's comment is on the file, not marked in the text
+    await expect(region().querySelector('.focus-editor mark[data-comment-id="c4"]')).toBeNull()
+    // and off, as ever
+    await show('Off', userEvent)
+    await expect(region().querySelector('.focus-notes')).toHaveAttribute('inert')
     await userEvent.click(view.getByRole('button', { name: /Exit focus view/ }))
     await waitFor(() => expect(args.onExit).toHaveBeenCalledWith('offline.md'))
     await expect((args as unknown as { onClose: () => void }).onClose).toHaveBeenCalled()
+  },
+}
+
+const brainstormPages: FocusPage[] = [
+  {
+    ...twoFiles[0]!,
+    comments: [
+      ...twoFiles[0]!.comments,
+      // on the brainstorm as a whole: with the first file's own
+      {
+        info: thread(
+          'c5',
+          'Can we have this ready for Thursday?',
+          { kind: 'idea' },
+          { author: { kind: 'person', person: sam } },
+        ),
+        place: { kind: 'file' },
+      },
+    ],
+  },
+  twoFiles[1]!,
+]
+
+/**
+ * A brainstorm: no version, so its sheets are the editor from the start, with no Edit and no Close
+ * editor; the top line has its label, who's in it, and Turn into an idea.
+ */
+function Brainstorm(props: FocusViewProps) {
+  return (
+    <FocusView
+      {...props}
+      editing={{
+        label: 'Edit',
+        onEdit: () => {},
+        open: {
+          label: '',
+          people: <span className="focus-people">Maya, Sam</span>,
+          sheet: (page, view) => <StandIn page={page} view={view} />,
+          actions: <Button variant="primary">Turn into an idea</Button>,
+          close: async () => true,
+        },
+      }}
+    />
+  )
+}
+
+const brainstormArgs = {
+  title: 'Winter market',
+  version: <StatusPill status="draft" brainstorm />,
+  pages: brainstormPages,
+}
+
+// A brainstorm, comments off: its label, who's in it and Turn into an idea in the top line, every
+// sheet the editor from the start, nothing beside the sheets
+export const BrainstormCommentsOff: Story = {
+  args: brainstormArgs,
+  render: (args) => <Brainstorm {...args} />,
+  play: async () => {
+    const view = within(region())
+    await expect(view.getByText('Brainstorm')).toBeVisible()
+    await expect(view.queryByText(/^v\d/)).toBeNull()
+    await expect(view.getByText('Maya, Sam')).toBeVisible()
+    await expect(view.getByRole('button', { name: 'Turn into an idea' })).toBeVisible()
+    await expect(view.queryByRole('button', { name: 'Edit' })).toBeNull()
+    await expect(view.queryByRole('button', { name: 'Close editor' })).toBeNull()
+    await expect(view.getByRole('textbox', { name: 'Editing f1' })).toBeVisible()
+    await expect(view.getByRole('textbox', { name: 'Editing f2' })).toBeVisible()
+    await expect(view.getByRole('radio', { name: 'Off' })).toBeChecked()
+    await expect(region().querySelector('.focus-notes')).toHaveAttribute('inert')
+  },
+}
+
+// A brainstorm, comments on: each beside its mark in the sheet's editor, the one on the brainstorm
+// with the first file's own; a mark clicked selects its comment
+export const BrainstormCommentsOn: Story = {
+  args: brainstormArgs,
+  render: (args) => <Brainstorm {...args} />,
+  play: async ({ userEvent }) => {
+    const view = within(region())
+    await show('All', userEvent)
+    const notes = within(view.getByRole('complementary', { name: 'Comments on offline.md' }))
+    await waitFor(() => expect(notes.getByText(/Name the months/)).toBeVisible())
+    await waitFor(() => expect(notes.getByText(/ready for Thursday/)).toBeVisible())
+    // each file's line counts its own: the first's is the one on the brainstorm
+    await expect(view.getAllByText(/· 1 comment on the file/)).toHaveLength(2)
+    await userEvent.click(region().querySelector<HTMLElement>('.focus-editor mark[data-comment-id="c2"]')!)
+    await waitFor(() =>
+      expect(region().querySelector('.focus-editor mark[data-comment-id="c2"]')).toHaveClass('is-active'),
+    )
+    await show('Selected', userEvent)
+    await waitFor(() => expect(notes.getByText(/same banner/)).toBeVisible())
+    await expect(notes.queryByText(/Name the months/)).toBeNull()
+  },
+}
+
+// A brainstorm, as someone who can only read it: the sheets as they read, no editor and nothing to
+// turn it into an idea with, the comments on when asked for
+export const BrainstormAsAViewer: Story = {
+  args: { ...brainstormArgs, actions: { ...meta.args.actions, canDecide: false } },
+  play: async ({ userEvent }) => {
+    const view = within(region())
+    await expect(view.getByText('Brainstorm')).toBeVisible()
+    await expect(view.queryByRole('button', { name: 'Turn into an idea' })).toBeNull()
+    await expect(view.queryByRole('button', { name: 'Edit' })).toBeNull()
+    await expect(view.queryByRole('textbox')).toBeNull()
+    await expect(view.getByRole('heading', { name: 'Offline mode for the field app' })).toBeVisible()
+    await show('All', userEvent)
+    const notes = within(view.getByRole('complementary', { name: 'Comments on offline.md' }))
+    await waitFor(() => expect(notes.getByText(/ready for Thursday/)).toBeVisible())
+    // a suggestion's for someone who can edit to decide
+    await userEvent.click(region().querySelector<HTMLElement>('mark[data-comment-id="c1"]')!)
+    await waitFor(() => expect(notes.getByText('Suggested edit')).toBeVisible())
+    await expect(notes.queryByRole('button', { name: /Accept|Add to draft/ })).toBeNull()
   },
 }

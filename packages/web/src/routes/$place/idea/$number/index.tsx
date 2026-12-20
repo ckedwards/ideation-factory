@@ -2,7 +2,7 @@
 // happened to it, and its review, with its comments, status and verdicts live.
 // The idea's frame (route.tsx) has its title, status and actions above it.
 // A brainstorm (no version yet) has no overview: its address is its one page,
-// the draft's editor (IdeaView).
+// the draft's editor (IdeaView), and ?view=focus opens it in the focus view.
 import { useState } from 'react'
 import { parseMarkdown } from '@ideaf/core'
 import { Toast } from '@ideaf/ui'
@@ -24,6 +24,12 @@ import { commentInfo, commentWrites, teamRef, usePeople } from './-components/sh
 import { actorOf, statusOf } from './-components/view.ts'
 
 export const Route = createFileRoute('/$place/idea/$number/')({
+  // a brainstorm's: the focus view, a file and a comment, as its files page takes them
+  validateSearch: (search: Record<string, unknown>): { view?: 'focus'; file?: string; comment?: string } => ({
+    ...(search['view'] === 'focus' ? { view: 'focus' as const } : {}),
+    ...(typeof search['file'] === 'string' ? { file: search['file'] } : {}),
+    ...(typeof search['comment'] === 'string' ? { comment: search['comment'] } : {}),
+  }),
   loader: async ({ context: { queryClient, idea } }) => {
     // the page in one read, then anything it didn't fill (an idea loaded already)
     await Promise.all([loadIdeaPage(queryClient, idea), commentsOf(idea, queryClient).preload()])
@@ -46,7 +52,12 @@ function OverviewOrBrainstorm() {
     setOpened({ id, brainstorm: idea.latest === 0 })
   }
   const brainstorm = opened.id === id ? opened.brainstorm : idea.latest === 0
-  return brainstorm ? <IdeaView id={id} links={ideaLinks(place, number)} /> : <Overview />
+  const { view, file, comment } = Route.useSearch()
+  return brainstorm ? (
+    <IdeaView id={id} links={ideaLinks(place, number)} view={view} file={file} comment={comment} />
+  ) : (
+    <Overview />
+  )
 }
 
 function Overview() {

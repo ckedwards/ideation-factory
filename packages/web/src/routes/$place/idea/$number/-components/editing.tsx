@@ -49,6 +49,8 @@ export interface UseEditingArgs {
   file: string
   /** The file as the page shows it (the latest version): where a comment the draft doesn't place is. */
   shownFile: FileView
+  /** Any file as the page shows it, for a sheet of the focus view: as `shownFile` is for the file shown. */
+  viewOf?: (file: string) => FileView | undefined
   latestFiles: Array<{ file: string; content: string }>
   threads: Thread[]
   people: Map<string, Person>
@@ -84,8 +86,8 @@ export interface EditingView {
 export interface Editing {
   /** The page, marked with the comments the panel shows. */
   document: (view: EditingView) => ReactNode
-  /** Any file of the draft, edited (or, previewing, compared): a sheet of the focus view. */
-  sheet: (file: string) => ReactNode
+  /** Any file of the draft, edited (or, previewing, compared): a sheet of the focus view, marked as `view` says. */
+  sheet: (file: string, view?: EditingView) => ReactNode
   /** The draft's changes (a dialog: EditPanel), Commit, Preview, Discard and Close editor (EditActions). */
   actions: ReactNode
   /** "Editing the draft, on v3". */
@@ -324,6 +326,12 @@ export function useEditing(args: UseEditingArgs): Editing | null {
     )
   }
   const placed = file ? placeComments(draft, file, args.shownFile, args.threads) : { places: new Map(), marks: [] }
+  /** A sheet's comments' marks, where the draft has them (the focus view's sheets). */
+  const sheetMarks = (id: string) => {
+    const inDraft = draft.files.find((f) => f.file === id)
+    const shown = args.viewOf?.(id) ?? { id: '', path: '', source: '', unitIds: [] }
+    return inDraft ? placeComments(draft, inDraft, shown, args.threads).marks : []
+  }
   /** What's typed, in every file, saved first; false if something couldn't be (the page says why). */
   const saved = async () => {
     for (const ref of flushes.current.values()) {
@@ -618,9 +626,8 @@ export function useEditing(args: UseEditingArgs): Editing | null {
           <p className="draft-editor-opening">Opening…</p>
         ))
       ),
-    // the focus view's: every file, without its comments (the panel's in their place), its sheet's head
-    // naming it
-    sheet: (id) =>
+    // the focus view's: every file, its comments marked where the draft has them, its sheet's head naming it
+    sheet: (id, view) =>
       shownEarlier ? (
         pointCompared(id)
       ) : previewing ? (
@@ -639,6 +646,8 @@ export function useEditing(args: UseEditingArgs): Editing | null {
           onUnsaved={unsavedIn(id)}
           images={draftImages.data}
           commenting={args.commenting}
+          marks={sheetMarks(id)}
+          {...(view ? { view } : {})}
           bare
         />
       ) : null,

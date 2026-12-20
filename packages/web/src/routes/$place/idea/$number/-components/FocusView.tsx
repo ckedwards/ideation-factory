@@ -10,9 +10,12 @@
 // the page beneath inert. IdeaView says when it's opening, open, or leaving.
 //
 // Edit (or Open the draft) in its top line opens the idea's draft: every sheet
-// becomes its file in the editor, and the column on the right shows the draft's
-// changes, Commit, Preview and Discard in place of the comments. It saves as you
-// go, so leaving asks nothing: what's typed is saved first, and the editor shut.
+// becomes its file in the editor, its comments marked on it, and the draft's
+// changes, Commit, Preview and Discard are in the top line. The comments still
+// follow the Comments control, beside the sheets as they are while reading, as
+// the Files page shows them while editing. It saves as you go, so leaving asks
+// nothing: what's typed is saved first, and the editor shut. A brainstorm's
+// sheets are the editor from the start: there's nothing else to read them as.
 import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { markdownTree } from '@ideaf/core'
@@ -33,6 +36,7 @@ import {
   stateHint,
   type TextSelection,
 } from '@ideaf/ui'
+import type { EditingView } from './editing.tsx'
 import { type PageComment, type ThreadActions, ThreadCard } from './ThreadCard.tsx'
 import { CommentBox } from './CommentBox.tsx'
 import { FileLine } from './FileLine.tsx'
@@ -57,8 +61,8 @@ export interface FocusEditing {
     label: string
     /** The faces of who else is in the draft. */
     people?: ReactNode
-    /** A page's file in the editor (or compared, previewing); null for one the draft hasn't got. */
-    sheet: (page: string) => ReactNode
+    /** A page's file in the editor (or compared, previewing), its comments marked as `view` says; null for one the draft hasn't got. */
+    sheet: (page: string, view?: EditingView) => ReactNode
     /** The draft's changes (a dialog), Commit, Preview, Discard and Close editor: in the top line. */
     actions: ReactNode
     /** What's typed saved, then the editor closed; false if something couldn't be saved. */
@@ -132,9 +136,9 @@ export function FocusView(props: FocusViewProps) {
   // focus view's own look: open (the ground, the sheets in place) and comments on
   const [open, setOpen] = useState(phase === 'still')
   const [mode, setMode] = useState<FocusComments>('off')
-  // editing, the comments are put away: the draft's actions are in the top line
+  // editing, the draft's actions are in the top line, and the comments follow the control as ever
   const editing = props.editing?.open ?? null
-  const comments = mode !== 'off' && editing === null
+  const comments = mode !== 'off'
   // no transitions for a change that's measured, not shown (comments off on the way out)
   const [still, setStill] = useState(phase === 'still')
   // the page whose text is carried in: in place from the first frame, not rising with the others
@@ -513,7 +517,7 @@ export function FocusView(props: FocusViewProps) {
           {editing ? (
             <>
               {editing.people}
-              <span className="focus-editing-label">{editing.label}</span>
+              {editing.label && <span className="focus-editing-label">{editing.label}</span>}
               <span className="focus-edit-actions">{editing.actions}</span>
             </>
           ) : (
@@ -523,24 +527,22 @@ export function FocusView(props: FocusViewProps) {
               </Button>
             )
           )}
-          {/* editing, no comments: the draft's actions are here instead */}
-          {editing === null && (
-            <span className="focus-comments">
-              <span className="focus-comments-label">
-                Comments <span className="focus-count">{count}</span>
-              </span>
-              <SegmentedControl
-                label="Comments"
-                options={[
-                  { value: 'off', label: 'Off' },
-                  { value: 'selected', label: 'Selected' },
-                  { value: 'all', label: 'All' },
-                ]}
-                value={mode}
-                onChange={choose}
-              />
+          {/* editing too: the comments follow it beside the sheets, as they do on the Files page */}
+          <span className="focus-comments">
+            <span className="focus-comments-label">
+              Comments <span className="focus-count">{count}</span>
             </span>
-          )}
+            <SegmentedControl
+              label="Comments"
+              options={[
+                { value: 'off', label: 'Off' },
+                { value: 'selected', label: 'Selected' },
+                { value: 'all', label: 'All' },
+              ]}
+              value={mode}
+              onChange={choose}
+            />
+          </span>
           {props.onNewFile && (
             <Button variant="ghost" onClick={props.onNewFile}>
               New file
@@ -600,11 +602,25 @@ export function FocusView(props: FocusViewProps) {
             page={page}
             tree={trees.get(page.id)!}
             comments={comments}
-            // editing, no comments beside the sheets
-            mode={editing ? 'off' : mode}
+            mode={mode}
             carried={carried === page.id}
             current={page.id === current.page}
-            editor={editing ? editing.sheet(page.id) : null}
+            // its comments marked in the editor, as they are on the text while reading
+            editor={
+              editing
+                ? editing.sheet(page.id, {
+                    shown: page.comments
+                      .filter((c) => c.place.kind === 'text' || c.place.kind === 'section' || c.place.kind === 'block')
+                      .map((c) => ({ id: c.info.id, resolved: c.info.resolved })),
+                    active,
+                    onSelect: (id) => {
+                      if (comments) {
+                        setActive(id)
+                      }
+                    },
+                  })
+                : null
+            }
             menu={props.fileMenu?.(page.id)}
             images={props.images?.(page.path)}
             active={active}
@@ -765,7 +781,17 @@ function Row(props: RowProps) {
           </div>
         )}
         {props.editor ? (
-          <div className="focus-editor">{props.editor}</div>
+          // the comments beside it are level with their marks in the editor
+          <div className="focus-editor" ref={text}>
+            <span className="focus-file-anchors" aria-hidden>
+              {page.comments
+                .filter((c) => c.place.kind === 'file')
+                .map((c) => (
+                  <span key={c.info.id} data-comment-id={c.info.id} />
+                ))}
+            </span>
+            {props.editor}
+          </div>
         ) : (
           <div ref={text}>
             {/* where the whole file's comments are, for the comments beside it: the top of the text */}

@@ -12,6 +12,8 @@
   font-weight: 600;
   line-height: 1.2;
   white-space: nowrap;
+  /* its own words' color, whatever line it's set in (a muted one's too faint on the fills) */
+  color: var(--ink);
 }
 .status-dot {
   width: 0.5rem;
