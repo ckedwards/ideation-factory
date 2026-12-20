@@ -29,6 +29,12 @@
 .status-changes-in-progress {
   --c: var(--bot);
 }
+/* a brainstorm: still being written, so drawn open, with the accent's dot */
+.status-brainstorm {
+  --c: var(--accent);
+  border: var(--hairline) dashed var(--accent);
+  background: var(--accent-soft);
+}
 /* closed: outlined rather than filled */
 .status-closed-accepted,
 .status-closed-rejected {

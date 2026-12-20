@@ -20,12 +20,19 @@ export const ClosedAccepted: Story = { args: { status: 'closed', reason: 'accept
 
 export const ClosedRejected: Story = { args: { status: 'closed', reason: 'rejected' } }
 
+// An idea with no version yet
+export const Brainstorm: Story = { args: { status: 'draft', brainstorm: true } }
+
+// A brainstorm closed is closed like any idea
+export const ClosedBrainstorm: Story = { args: { status: 'closed', reason: 'rejected', brainstorm: true } }
+
 // Its team is archived, so it's read only whatever its status says
 export const Archived: Story = { args: { status: 'changes in progress', archived: true } }
 
 export const Every: Story = {
   render: () => (
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
+      <StatusPill status="draft" brainstorm />
       <StatusPill status="draft" />
       <StatusPill status="requesting review" />
       <StatusPill status="changes in progress" />

@@ -43,6 +43,7 @@ export function ideaInfo(row: ListedIdea, me: string): IdeaInfo {
     ...(row.team?.archived ? { archived: true } : {}),
     version: row.latest,
     updatedAt: row.updatedAt,
+    createdAt: row.createdAt,
     openThreads: row.openComments,
     approvals: row.approvals.map((p) => ({ id: p.id, name: p.name, handle: p.handle, inactive: p.inactive })),
     reviewers: row.reviewers.map((r) =>

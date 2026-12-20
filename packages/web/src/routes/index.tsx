@@ -29,7 +29,10 @@ export const Route = createFileRoute('/')({
     const me = await queryClient.query({ ...meQuery, staleTime: 'static' })
     await Promise.all([
       queryClient.infiniteQuery({ ...asked(me.id), staleTime: 'static' }),
-      queryClient.infiniteQuery({ ...ideasQuery({ owner: me.id, state: 'open' }), staleTime: 'static' }),
+      queryClient.infiniteQuery({
+        ...ideasQuery({ owner: me.id, state: 'open', brainstorms: 'with' }),
+        staleTime: 'static',
+      }),
       queryClient.infiniteQuery({ ...ideasQuery(), staleTime: 'static' }),
     ])
   },
@@ -40,7 +43,7 @@ function Home() {
   const { data: me } = useSuspenseQuery(meQuery)
   const { data: memberships } = useSuspenseQuery(membershipsQuery)
   const review = useInfiniteQuery(asked(me.id))
-  const mine = useInfiniteQuery(ideasQuery({ owner: me.id, state: 'open' }))
+  const mine = useInfiniteQuery(ideasQuery({ owner: me.id, state: 'open', brainstorms: 'with' }))
   const recent = useInfiniteQuery(ideasQuery())
   const unreadCount = useQuery(unreadQuery).data ?? 0
   // the ideas with news (the notices about teams and groups are in the inbox)

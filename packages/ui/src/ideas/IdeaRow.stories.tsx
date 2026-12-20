@@ -30,6 +30,19 @@ export const NoRequirements: Story = { args: { idea: ideas.noRequirements } }
 
 export const Draft: Story = { args: { idea: ideas.draft } }
 
+// No version yet: when it was started instead, and the Brainstorm label
+export const Brainstorm: Story = {
+  args: { idea: ideas.brainstorm },
+  play: async ({ canvasElement }) => {
+    const row = within(canvasElement)
+    await expect(row.getByText('Brainstorm')).toBeVisible()
+    // when it was started, then when it was last typed in: no version
+    await expect(canvasElement.querySelector('.idea-row-age')?.textContent).toBe(
+      'started 2h ago · updated 5m ago · 2 open threads',
+    )
+  },
+}
+
 export const Private: Story = {
   args: { idea: ideas.private },
   play: async ({ canvasElement }) => {

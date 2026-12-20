@@ -31,9 +31,12 @@ export interface IdeaInfo {
   closedReason?: ClosedReason
   // its team is archived: read only, and it counts as closed
   archived?: boolean
+  // its latest version: 0 for a brainstorm, which has none yet
   version: number
   // milliseconds since the epoch
   updatedAt: number
+  // when it was started (a brainstorm's row says so, having no version to show)
+  createdAt?: number
   openThreads: number
   // who can see it beyond its author and its team: only those asked to review it, others too, or
   // everyone; private unless said
@@ -65,6 +68,11 @@ export function ideaState(idea: Pick<IdeaInfo, 'status' | 'closedReason' | 'arch
     return 'review'
   }
   return requirements.every((check) => check.met) ? 'met' : 'review'
+}
+
+/** A brainstorm: an idea with no version yet. */
+export function isBrainstorm(idea: Pick<IdeaInfo, 'version'>): boolean {
+  return idea.version === 0
 }
 
 export function isClosed(idea: Pick<IdeaInfo, 'status' | 'archived'>): boolean {
