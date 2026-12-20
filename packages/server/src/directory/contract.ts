@@ -1155,6 +1155,35 @@ export function directoryContract(name: string, make: (options?: DirectoryOption
         })
       })
 
+      test('lists and counts leave brainstorms (latest 0) out, unless asked for only them or for them too', async () => {
+        const d = await people()
+        await d.registerIdea(idea('idea'))
+        await d.registerIdea(idea('bs', { latest: 0 }))
+        await d.registerIdea(idea('shut', { latest: 0, status: 'closed-rejected' }))
+        const listed = async (filter: Parameters<Directory['listIdeas']>[1] = {}) =>
+          (await d.listIdeas('u-riley', filter)).items.map((i) => i.id)
+        expect(await listed()).toEqual(['idea'])
+        expect(await listed({ brainstorms: 'only' })).toEqual(['shut', 'bs'])
+        expect(await listed({ brainstorms: 'only', state: 'open' })).toEqual(['bs'])
+        expect(await listed({ brainstorms: 'with' })).toEqual(['shut', 'bs', 'idea'])
+        expect(await d.countIdeas('u-riley')).toEqual({ open: 1, closed: 0 })
+        expect(await d.countIdeas('u-riley', { brainstorms: 'only' })).toEqual({ open: 1, closed: 1 })
+        expect(await d.countIdeas('u-riley', { brainstorms: 'with' })).toEqual({ open: 2, closed: 1 })
+        // version 1: an idea like the rest
+        await d.updateIdea({
+          id: 'bs',
+          title: 'Idea bs',
+          status: 'draft',
+          latest: 1,
+          updatedAt: clock++,
+          description: '',
+          openComments: 0,
+          approvers: [],
+        })
+        expect(await listed()).toEqual(['bs', 'idea'])
+        expect(await listed({ brainstorms: 'only' })).toEqual(['shut'])
+      })
+
       test('a list can be narrowed by a search, with its other filters, and counted that way', async () => {
         const d = await people()
         await d.registerIdea(idea('a', { title: 'Offline-first sync for the field app' }))
@@ -1502,6 +1531,52 @@ export function directoryContract(name: string, make: (options?: DirectoryOption
         expect(await d.setWatch('u-maya', 'nope', 'all')).toMatchObject({ ok: false, error: { code: 'not_found' } })
       })
 
+      test("a brainstorm reaches those taking part, typing included, and its team's watchers only from version 1", async () => {
+        const d = await people()
+        const team = ((await d.createTeam('u-riley', { handle: 'core', name: 'Core' })) as { value: { id: string } })
+          .value.id
+        await d.addMember('u-riley', 'team', team, 'u-maya')
+        await d.addMember('u-riley', 'team', team, 'u-sam')
+        await d.markInbox('u-maya', null, { done: true })
+        await d.markInbox('u-sam', null, { done: true })
+        await d.setWatch('u-maya', team, 'all')
+        await d.registerIdea(idea('bs', { team, latest: 0 }))
+        const brainstorm = { brainstorm: true }
+        // sam types in it: subscribed, and nobody hears of it (riley, the owner, included)
+        await d.notify({ idea: 'bs', events: [{ kind: 'joined', actor: me('u-sam'), at: Date.now(), detail: {} }] })
+        expect(await d.subscription('u-sam', 'bs')).toEqual({ subscribed: true, reason: 'participating' })
+        expect(await ids(d, 'u-riley')).toEqual([])
+        // riley comments on what he wrote: he hears of it; maya, watching at all, doesn't, nor is she subscribed
+        await d.notify({ idea: 'bs', events: [event('comment', me('u-riley'), brainstorm)] })
+        expect(await ids(d, 'u-sam')).toEqual([['bs', 'participating', 1]])
+        expect(await ids(d, 'u-maya')).toEqual([])
+        expect(await d.subscription('u-maya', 'bs')).toEqual({ subscribed: false, reason: null })
+        // a notice of joining sent twice still subscribes, and still tells nobody
+        const again = {
+          idea: 'bs',
+          id: 'twice',
+          events: [{ kind: 'joined' as const, actor: me('u-sam'), at: 1, detail: {} }],
+        }
+        await d.notify(again)
+        await d.notify(again)
+        expect(await ids(d, 'u-sam')).toEqual([['bs', 'participating', 1]])
+        // version 1: maya hears from there on, and only of what came after
+        await d.updateIdea({
+          id: 'bs',
+          title: 'Idea bs',
+          status: 'draft',
+          latest: 1,
+          updatedAt: Date.now(),
+          description: '',
+          openComments: 1,
+          approvers: [],
+        })
+        await d.notify({ idea: 'bs', events: [event('version', me('u-riley'), { version: 1, how: 'created' })] })
+        expect(await ids(d, 'u-maya')).toEqual([['bs', 'watching', 1]])
+        expect(await d.subscription('u-maya', 'bs')).toEqual({ subscribed: true, reason: 'watching' })
+        expect(await ids(d, 'u-sam')).toEqual([['bs', 'participating', 2]])
+      })
+
       test('what your bots do reaches you unless you turn it off; losing access hides the idea', async () => {
         const d = await people()
         await d.registerIdea(idea('i1'))
@@ -1719,6 +1794,32 @@ export function directoryContract(name: string, make: (options?: DirectoryOption
         clock.now += 2_000
         expect(summary(await send(d))).toEqual([['maya', false, [['i1', 'review-requested', ['requested']]]]])
         expect(await d.nextEmailAt(timing)).toBeNull()
+      })
+
+      test("a brainstorm's events email those taking part, and none of its team's watchers", async () => {
+        const { d, clock } = await mailing()
+        const team = ((await d.createTeam('u-riley', { handle: 'core', name: 'Core' })) as { value: { id: string } })
+          .value.id
+        await d.addMember('u-riley', 'team', team, 'u-maya')
+        await d.addMember('u-riley', 'team', team, 'u-sam')
+        for (const user of ['u-maya', 'u-sam']) {
+          await d.markInbox(user, null, { read: true })
+        }
+        await d.registerIdea(idea('bs', { team, latest: 0 }))
+        await d.setWatch('u-maya', team, 'all')
+        await d.setNotificationSettings('u-maya', { emailWatching: true })
+        await d.setNotificationSettings('u-riley', { email: 'off' })
+        await d.notify({ idea: 'bs', events: [{ kind: 'joined', actor: me('u-sam'), at: 1_000, detail: {} }] })
+        await d.notify({ idea: 'bs', events: [event('comment', me('u-riley'), { brainstorm: true })] })
+        clock.now += 2_000
+        expect(summary(await send(d))).toEqual([['sam', false, [['bs', 'participating', ['comment']]]]])
+        // from version 1, maya's level covers it
+        await d.notify({ idea: 'bs', events: [event('version', me('u-riley'), { version: 1 })] })
+        clock.now += 2_000
+        expect(summary(await send(d))).toEqual([
+          ['maya', false, [['bs', 'watching', ['version']]]],
+          ['sam', false, [['bs', 'participating', ['version']]]],
+        ])
       })
 
       test('watched teams email only those who asked, at their level', async () => {

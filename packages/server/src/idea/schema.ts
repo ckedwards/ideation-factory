@@ -356,9 +356,10 @@ const MIGRATIONS: Migration[] = [
       pending TEXT
     )`,
     `CREATE INDEX comments_parent ON comments (parent)`,
+    // version 0 is a brainstorm's, which has no version row: where its comments were made, placed in its draft
     `CREATE TABLE anchors (
       comment TEXT NOT NULL REFERENCES comments (id),
-      version INTEGER NOT NULL REFERENCES versions (number),
+      version INTEGER NOT NULL,
       state TEXT NOT NULL CHECK (state IN ('exact', 'moved', 'changed', 'outdated')),
       anchor TEXT,
       PRIMARY KEY (comment, version)

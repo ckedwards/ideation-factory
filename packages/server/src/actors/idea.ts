@@ -394,9 +394,18 @@ function writerOf(c: WriteContext): (task: Task) => Promise<WriteResult | Typing
 
 /** Typing stored, its steps sent to every editor, and the draft event to its pages, at most once a second. */
 async function applyTyping(c: WriteContext, typing: Typing): Promise<TypingResult> {
-  const { result, events } = await serviceOf(c).typing(typing)
+  const { result, events, told } = await serviceOf(c).typing(typing)
   for (const e of events) {
     c.broadcast(e.name, e.payload)
+  }
+  // the first typing in a brainstorm tells the directory (it makes them one of those taking part)
+  if (told) {
+    try {
+      await outboxAlarm(c, Date.now() + OUTBOX_SAFETY_MS)
+    } catch (error) {
+      c.log.error({ msg: 'setting the outbox alarm failed', error: String(error) })
+    }
+    void c.keepAwake(flushOutbox(c))
   }
   if (result.kind === 'taken') {
     c.state.lastActivity = Date.now()

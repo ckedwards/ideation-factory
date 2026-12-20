@@ -6,7 +6,7 @@ CREATE TABLE version_images ( version INTEGER NOT NULL REFERENCES versions (numb
 CREATE TABLE steps ( version INTEGER NOT NULL REFERENCES versions (number), step INTEGER NOT NULL, command TEXT NOT NULL, addresses TEXT NOT NULL, authors TEXT NOT NULL, PRIMARY KEY (version, step) );
 CREATE TABLE comments ( id TEXT PRIMARY KEY, parent TEXT REFERENCES comments (id), version INTEGER NOT NULL, author TEXT NOT NULL, created_at INTEGER NOT NULL, body TEXT NOT NULL, resolved INTEGER NOT NULL DEFAULT 0, suggestion TEXT, decision TEXT, pending TEXT );
 CREATE INDEX comments_parent ON comments (parent);
-CREATE TABLE anchors ( comment TEXT NOT NULL REFERENCES comments (id), version INTEGER NOT NULL REFERENCES versions (number), state TEXT NOT NULL CHECK (state IN ('exact', 'moved', 'changed', 'outdated')), anchor TEXT, PRIMARY KEY (comment, version) );
+CREATE TABLE anchors ( comment TEXT NOT NULL REFERENCES comments (id), version INTEGER NOT NULL, state TEXT NOT NULL CHECK (state IN ('exact', 'moved', 'changed', 'outdated')), anchor TEXT, PRIMARY KEY (comment, version) );
 CREATE INDEX anchors_version ON anchors (version);
 CREATE TABLE status_changes ( seq INTEGER PRIMARY KEY, status TEXT NOT NULL, by TEXT NOT NULL, at INTEGER NOT NULL, note TEXT NOT NULL );
 CREATE TABLE reviews ( seq INTEGER PRIMARY KEY, reviewer TEXT NOT NULL, by TEXT NOT NULL, verdict TEXT NOT NULL CHECK (verdict IN ('approve', 'request-changes', 'reject')), version INTEGER NOT NULL REFERENCES versions (number), body TEXT NOT NULL, at INTEGER NOT NULL, dismissed TEXT );

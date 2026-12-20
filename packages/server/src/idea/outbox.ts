@@ -3,13 +3,13 @@
 // take is tried again later (IdeaService.outboxFailed waits longer each time)
 // without holding up the rest: a late one lands in the right place, since an
 // inbox row's latest update is the newest by time, not by arrival.
-import type { InboxEvent } from '../directory/types.ts'
+import type { IdeaNotice } from '../directory/types.ts'
 import type { IdeaService } from './service.ts'
 
 export type Outbox = Pick<IdeaService, 'outboxDue' | 'outboxSent' | 'outboxFailed' | 'outboxNextAt'>
 
 /** Sends a notification: true once the directory has applied it; false or a throw when it hasn't. */
-export type SendNotification = (batch: { id: string; events: InboxEvent[] }) => Promise<boolean>
+export type SendNotification = (batch: { id: string; events: IdeaNotice[] }) => Promise<boolean>
 
 /** Sends what's due; says when the next is due (null when the outbox is empty). */
 export async function sendOutbox(

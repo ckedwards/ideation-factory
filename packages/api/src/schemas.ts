@@ -189,6 +189,7 @@ export const IdeaSummary = z.object({
   you: Permission,
   status: IdeaStatus,
   createdAt: z.number(),
+  /** Its latest version: 0 for a brainstorm, which has none yet. */
   latest: z.number().int(),
   /** Whether its draft has changes nobody's committed yet (shown to everyone who can see the idea). */
   uncommitted: z.boolean(),
@@ -712,6 +713,7 @@ export const IdeaRow = z.object({
   title: z.string(),
   description: z.string(),
   status: IdeaStatus,
+  /** Its latest version: 0 for a brainstorm, which has none yet. */
   latest: z.number().int(),
   createdAt: z.number(),
   updatedAt: z.number(),

@@ -40,7 +40,8 @@ const isRivetCode = (error: unknown, code: string) =>
 /** Whether this deployment sends notification emails (otherwise nobody sees email settings). */
 const emailAvailable = () => nodeDeps().email !== null
 
-type Need = 'view' | 'edit' | 'share'
+/** `draft`: edit, or view while the idea is a brainstorm (latest 0), whose draft is all there is to read. */
+type Need = 'view' | 'edit' | 'share' | 'draft'
 
 export function createHandlers(actors: Client<Registry>): Handlers<Operations> {
   const ideaOf = (id: string) => ideaActor(actors, id)
@@ -60,6 +61,12 @@ export function createHandlers(actors: Client<Registry>): Handlers<Operations> {
     const permission = await directory().permission(idea, caller.user, token?.id ?? null)
     if (!permission.view) {
       return { ok: false, error: { code: 'not_found', message: "this idea doesn't exist, or you can't see it" } }
+    }
+    if (need === 'draft' && !permission.edit && (await ideaOf(idea).summary())?.latest !== 0) {
+      return {
+        ok: false,
+        error: { code: 'forbidden', message: 'you can view and comment on this idea, but not edit it' },
+      }
     }
     if (need === 'edit' && !permission.edit) {
       return {
@@ -270,7 +277,8 @@ export function createHandlers(actors: Client<Registry>): Handlers<Operations> {
           type: 'create',
           title: input.title,
           ...(input.description !== undefined ? { description: input.description } : {}),
-          files: input.files,
+          files: input.files ?? [],
+          ...(input.brainstorm ? { brainstorm: true as const } : {}),
           ...(input.gitHint ? { gitHint: input.gitHint } : {}),
           ...(input.status ? { status: input.status } : {}),
         },
@@ -294,7 +302,8 @@ export function createHandlers(actors: Client<Registry>): Handlers<Operations> {
         team: teamId,
         owner: context.caller.user,
         status: input.status ?? 'draft',
-        latest: 1,
+        // 0 for a brainstorm, which has no version yet
+        latest: created.value.version,
         createdAt: now,
         updatedAt: now,
       })
@@ -346,10 +355,13 @@ export function createHandlers(actors: Client<Registry>): Handlers<Operations> {
         }
         const version = input.version ?? summary.latest
         const viewer = reviewerOf(caller)
+        // every read at one version, so a commit meanwhile can't mix two; a brainstorm's latest unnamed,
+        // so one that becomes version 1 meanwhile is read at 1 rather than refused
+        const at = version > 0 ? version : undefined
         const [files, outline, comments, reviews] = await Promise.all([
-          idea.pull(version),
-          idea.outline(version),
-          idea.comments(version, viewer),
+          idea.pull(at),
+          idea.outline(at),
+          idea.comments(at, viewer),
           reviewsWith(input.idea, viewer, page.grants),
         ])
         return {
@@ -482,13 +494,15 @@ export function createHandlers(actors: Client<Registry>): Handlers<Operations> {
         read(async () => {
           const idea = ideaOf(input.idea)
           const v = input.version ?? (await idea.summary())?.latest ?? notFound("this idea doesn't exist")
-          const [files, comments] = await Promise.all([idea.outline(v), idea.comments(v, reviewerOf(caller))])
+          // every read at one version (see openIdea)
+          const at = v > 0 ? v : undefined
+          const [files, comments] = await Promise.all([idea.outline(at), idea.comments(at, reviewerOf(caller))])
           return { version: v, files, comments: openThreads(comments) }
         }),
       ),
 
     listImages: (input, { caller, token }) =>
-      withAccess(input.idea, { caller, token }, input.draft ? 'edit' : 'view', () =>
+      withAccess(input.idea, { caller, token }, input.draft ? 'draft' : 'view', () =>
         read(async () => {
           const { version, images } = await ideaOf(input.idea).imageList(input.draft ? 'draft' : input.version)
           const { auth, externalImages = 'click', limits } = nodeDeps()
@@ -659,7 +673,7 @@ export function createHandlers(actors: Client<Registry>): Handlers<Operations> {
       ),
 
     getDraft: (input, { caller, token }) =>
-      withAccess(input.idea, { caller, token }, 'edit', () => read(() => ideaOf(input.idea).draft())),
+      withAccess(input.idea, { caller, token }, 'draft', () => read(() => ideaOf(input.idea).draft())),
 
     changeDraft: (input, context) =>
       withAccess(input.idea, context, 'edit', () =>
@@ -927,6 +941,7 @@ export function createHandlers(actors: Client<Registry>): Handlers<Operations> {
             ...(reviewerGroup ? { reviewerGroup: reviewerGroup.id } : {}),
             ...(input.status ? { status: input.status } : {}),
             ...(input.state ? { state: input.state } : {}),
+            ...(input.brainstorms ? { brainstorms: input.brainstorms } : {}),
             ...(input.cursor ? { cursor: input.cursor } : {}),
             ...(input.limit ? { limit: input.limit } : {}),
           },
@@ -960,6 +975,7 @@ export function createHandlers(actors: Client<Registry>): Handlers<Operations> {
             ...(owner ? { owner: owner.id } : {}),
             ...(reviewer ? { reviewer: reviewer.id } : {}),
             ...(input.status ? { status: input.status } : {}),
+            ...(input.brainstorms ? { brainstorms: input.brainstorms } : {}),
           },
           token?.id ?? null,
         )

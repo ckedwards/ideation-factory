@@ -64,7 +64,7 @@ import { type Kysely, sql as raw } from 'kysely'
 import { sqliteKysely } from '../sql/kysely.ts'
 import { prepared } from '../sql/prepared.ts'
 import type { Sql } from '../sql/sql.ts'
-import type { InboxEvent } from '../directory/types.ts'
+import type { IdeaNotice, InboxEvent } from '../directory/types.ts'
 import { inboxEvents, publishedInboxEvents } from './notify.ts'
 import { holders, type Node, type Step, Transform } from '@ideaf/ui/editor/model'
 import {
@@ -873,8 +873,17 @@ export class IdeaService {
   }
 
   /** A transaction through RivetKit's own (c.db.transaction), with a Kysely bound to it. */
-  #transaction<T>(fn: (db: Kysely<IdeaDB>) => Promise<T>): Promise<T> {
-    return this.#sql.transaction((tx) => fn(sqliteKysely<IdeaDB>(tx)))
+  async #transaction<T>(fn: (db: Kysely<IdeaDB>) => Promise<T>): Promise<T> {
+    // one at a time (the actor's database is), so who joins in this one is known when it commits
+    try {
+      const result = await this.#sql.transaction((tx) => fn(sqliteKysely<IdeaDB>(tx)))
+      for (const user of this.#joinedNow) {
+        this.#joined.add(user)
+      }
+      return result
+    } finally {
+      this.#joinedNow.clear()
+    }
   }
 
   // --- writes -------------------------------------------------------------------
@@ -2154,11 +2163,31 @@ export class IdeaService {
   }
 
   /** The draft changed, by `by`: when, one more change (what restore points go by), and who. */
-  async #changed(tx: Kysely<IdeaDB>, at: number, by: Caller): Promise<void> {
+  async #changed(tx: Kysely<IdeaDB>, at: number, by: Caller): Promise<boolean> {
     await tx
       .updateTable('idea')
       .set((eb) => ({ draft_at: at, draft_change: eb('draft_change', '+', 1), draft_by: JSON.stringify(by) }))
       .execute()
+    return this.#joining(tx, at, by)
+  }
+
+  /**
+   * Typing in a brainstorm makes you one of those taking part, who hear about it, so a comment on what
+   * you wrote reaches you. The directory is told the first time each person types while this actor's
+   * awake, not with every keystroke: told again after it wakes, it subscribes nobody twice. True if told.
+   */
+  async #joining(tx: Kysely<IdeaDB>, at: number, by: Caller): Promise<boolean> {
+    if (by.purpose !== 'me' || this.#joined.has(by.user) || this.#joinedNow.has(by.user)) {
+      return false
+    }
+    // the latest held, which typing and draft changes have loaded: no read in an idea's every keystroke
+    const latest = this.#latest ? this.#latest.version : (await Q.meta(tx, {}))[0]?.latest
+    if (latest !== 0) {
+      return false
+    }
+    this.#joinedNow.add(by.user)
+    await this.#tell(tx, [{ kind: 'joined', actor: by, at, detail: {} }], at)
+    return true
   }
 
   /** Who changed these blocks: the caller, now. */
@@ -2556,7 +2585,13 @@ export class IdeaService {
   }
 
   /** Typing: stored, with the IDs new blocks take, and sent to everyone editing the file. */
-  async typing(t: Typing): Promise<{ result: TypingResult; events: IdeaEvent[] }> {
+  /** Who has typed in this brainstorm since the actor woke, the directory told (#joining). */
+  readonly #joined = new Set<string>()
+  /** Who joins in the transaction running now: in #joined once it commits. */
+  readonly #joinedNow = new Set<string>()
+
+  /** Typing taken, or why not; `told`: the outbox has something for the directory to send. */
+  async typing(t: Typing): Promise<{ result: TypingResult; events: IdeaEvent[]; told?: boolean }> {
     // behind: answered from the document held, before any reads
     const count = this.behind(t.file, t.version)
     if (count !== null) {
@@ -2621,9 +2656,10 @@ export class IdeaService {
       }
     }
     const snapshots = new Map<string, number>()
+    let told = false
     try {
       await this.#transaction(async (tx) => {
-        await this.#changed(tx, at, t.caller)
+        told = await this.#changed(tx, at, t.caller)
         for (const [file, f] of files) {
           for (const [i, step] of f.steps.entries()) {
             await tx
@@ -2691,7 +2727,7 @@ export class IdeaService {
         },
       })
     }
-    return { result: { kind: 'taken', version: live.steps + files.get(t.file)!.steps.length }, events }
+    return { result: { kind: 'taken', version: live.steps + files.get(t.file)!.steps.length }, events, told }
   }
 
   /**
@@ -4050,7 +4086,8 @@ export class IdeaService {
 
   async #versionNumber(version: number | undefined): Promise<number> {
     const meta = await this.#requireMeta()
-    if (version === undefined) {
+    // a brainstorm's reads are at 0, named or not
+    if (version === undefined || version === null || (version === 0 && meta.latest === 0)) {
       return meta.latest
     }
     if (!Number.isInteger(version) || version < 1 || version > meta.latest) {
@@ -4387,14 +4424,25 @@ export class IdeaService {
       .execute()
     const events = Array.isArray(told) ? inboxEvents(told, now) : told.inbox
     if (events.length > 0) {
-      await db
-        .insertInto('outbox')
-        .values({ id: crypto.randomUUID(), events: JSON.stringify(events), at: now, attempts: 0, next_at: now })
-        .execute()
+      // still a brainstorm after this write: its events reach only those taking part, not its team's watchers
+      const brainstorm = (await Q.meta(db, {}))[0]?.latest === 0
+      await this.#tell(
+        db,
+        brainstorm ? events.map((e) => ({ ...e, detail: { ...e.detail, brainstorm: true } })) : events,
+        now,
+      )
     }
     await db
       .deleteFrom('writes')
       .where('at', '<', now - KEEP_RESULTS_MS)
+      .execute()
+  }
+
+  /** Puts inbox events in the outbox, which holds them until the directory has them. */
+  async #tell(db: Kysely<IdeaDB>, events: IdeaNotice[], now: number): Promise<void> {
+    await db
+      .insertInto('outbox')
+      .values({ id: crypto.randomUUID(), events: JSON.stringify(events), at: now, attempts: 0, next_at: now })
       .execute()
   }
 }

@@ -919,7 +919,9 @@ export class SqlDirectory implements Directory {
     events: Array<{ id: string; event: InboxEvent }>,
     audience: Map<string, InboxReason>,
   ): Promise<void> {
-    if (!idea.team) {
+    // a brainstorm's events reach only those taking part: its team hears from version 1
+    const heard = events.filter(({ event }) => !event.detail.brainstorm)
+    if (!idea.team || heard.length === 0) {
       return
     }
     const watchers = (
@@ -956,7 +958,7 @@ export class SqlDirectory implements Directory {
     // where the idea stands after each event: active covers it out of draft, up to and including its close
     let status = idea.status
     const rows: Array<DB['email_pending']> = []
-    for (const { id, event } of events) {
+    for (const { id, event } of heard) {
       const closing = event.kind === 'status' && String(event.detail.status).startsWith('closed-')
       if (event.kind === 'status' && typeof event.detail.status === 'string') {
         status = event.detail.status
@@ -1041,11 +1043,12 @@ export class SqlDirectory implements Directory {
 
   /** One idea's events, inside the caller's transaction. */
   async #notifyOne(db: Kysely<DB>, idea: IdeaRow, batch: NotifyBatch, quiet: Set<string>): Promise<void> {
-    const { events } = batch
     // a batch sent twice is written once: its first event's ID says whether it's here
-    const ids = events.map((_, i) => (batch.id ? `ev-${batch.id}-${i}` : newId('ev')))
-    if (batch.id) {
-      const seen = await db.selectFrom('inbox_events').select('id').where('id', '=', ids[0]!).executeTakeFirst()
+    const ids = batch.events.map((_, i) => (batch.id ? `ev-${batch.id}-${i}` : newId('ev')))
+    // typing in a brainstorm only subscribes: it's in no inbox
+    const sent = batch.events.flatMap((event, i) => (event.kind === 'joined' ? [] : [{ event, id: ids[i]! }]))
+    if (batch.id && sent.length > 0) {
+      const seen = await db.selectFrom('inbox_events').select('id').where('id', '=', sent[0]!.id).executeTakeFirst()
       if (seen) {
         return
       }
@@ -1053,8 +1056,10 @@ export class SqlDirectory implements Directory {
     // taking part subscribes you, unless you've unsubscribed
     const taking = [
       ...new Set(
-        events
-          .filter((e) => ['comment', 'suggestion', 'reply', 'review'].includes(e.kind) && e.actor.purpose === 'me')
+        batch.events
+          .filter(
+            (e) => ['comment', 'suggestion', 'reply', 'review', 'joined'].includes(e.kind) && e.actor.purpose === 'me',
+          )
           .map((e) => e.actor.user),
       ),
     ].filter((u) => u !== idea.owner)
@@ -1067,7 +1072,7 @@ export class SqlDirectory implements Directory {
     }
     const audience = await this.#audience(idea, db)
     const delivered: Array<{ id: string; event: InboxEvent }> = []
-    for (const [i, event] of events.entries()) {
+    for (const { event, id } of sent) {
       // you don't hear about what you did; what your bots did, unless you said not to
       const to = new Map(
         [...audience].filter(
@@ -1077,7 +1082,7 @@ export class SqlDirectory implements Directory {
             event.actor.purpose === 'bot',
         ),
       )
-      delivered.push({ id: await this.#deliver(db, idea.id, event, to, ids[i]), event })
+      delivered.push({ id: await this.#deliver(db, idea.id, event, to, id), event })
     }
     if (this.#email) {
       await this.#queueWatcherEmails(db, idea, delivered, audience)
@@ -1684,7 +1689,8 @@ export class SqlDirectory implements Directory {
       .where('idea', '=', ideaId)
       .where('state', '=', 'unsubscribed')
       .executeTakeFirst()
-    const level = idea.team && !unsubscribed ? await this.watch(user, idea.team) : 'participating'
+    // a team's watchers hear nothing of a brainstorm (latest 0) until it's version 1
+    const level = idea.team && idea.latest > 0 && !unsubscribed ? await this.watch(user, idea.team) : 'participating'
     const watching = level === 'all' || (level === 'active' && idea.status !== 'draft')
     return watching ? { subscribed: true, reason: 'watching' } : { subscribed: false, reason: null }
   }
@@ -3552,6 +3558,8 @@ export class SqlDirectory implements Directory {
       ...(filter.status ? { status: filter.status } : {}),
       ...(filter.state === 'open' ? { open: true as const } : {}),
       ...(filter.state === 'closed' ? { closed: true as const } : {}),
+      ...(filter.brainstorms === 'only' ? { brainstormsOnly: true as const } : {}),
+      ...(filter.brainstorms === 'with' ? { withBrainstorms: true as const } : {}),
       ...(after ? { afterAt: Number(after[0]), afterId: String(after[1]) } : {}),
     })
     const page = rows.slice(0, limit).map(toIdea)
@@ -3608,6 +3616,11 @@ export class SqlDirectory implements Directory {
     }
     if (filter.status !== undefined) {
       query = query.where('ideas.status', '=', filter.status)
+    }
+    if (filter.brainstorms === 'only') {
+      query = query.where('ideas.latest', '=', 0)
+    } else if (filter.brainstorms !== 'with') {
+      query = query.where('ideas.latest', '>', 0)
     }
     if (search) {
       query = query.where(raw<boolean>`ideas.id in (select value from json_each(${JSON.stringify(search.ids)}))`)
@@ -4253,6 +4266,8 @@ const Q = {
         // an archived team's ideas count as closed for every purpose, watching too
         .where('t.archived', '=', 0)
         .where('e.at', '>', p.horizon)
+        // nothing from while it was a brainstorm: its team hears from version 1
+        .where(raw<boolean>`json_extract(e.detail, '$.brainstorm') is null`)
         // not what they did themselves
         .where((eb) => eb.or([eb('e.by_user', 'is', null), eb('e.by_user', '!=', p.user)]))
         // active: out of draft, up to and including the close
@@ -4310,6 +4325,9 @@ const Q = {
     status?: string
     open?: true
     closed?: true
+    /** Only brainstorms (latest 0); with withBrainstorms, them and the rest; neither, the rest. */
+    brainstormsOnly?: true
+    withBrainstorms?: true
     afterAt?: number
     afterId?: string
     /** The search's matches, as a JSON array of IDs: one value, so the query is prepared once whatever they are. */
@@ -4356,6 +4374,11 @@ const Q = {
     }
     if (s.matches !== undefined) {
       query = query.where(raw<boolean>`ideas.id in (select value from json_each(${s.matches}))`)
+    }
+    if (s.brainstormsOnly !== undefined) {
+      query = query.where('ideas.latest', '=', 0)
+    } else if (s.withBrainstorms === undefined) {
+      query = query.where('ideas.latest', '>', 0)
     }
     const closed = ['closed-accepted', 'closed-rejected']
     const archived = db.selectFrom('teams').select('id').where('archived', '=', 1)
