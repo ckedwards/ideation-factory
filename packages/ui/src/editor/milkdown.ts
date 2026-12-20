@@ -186,6 +186,10 @@ export interface RichEditor {
   markComments: (marks: PageMark[]) => void
   /** The comment that's active, lit: the one its card is open for. */
   activeComment: (id: string | null) => void
+  /** Where a selection is, for a comment on it: its block's ID and the words in its plain text (WordsAt). */
+  wordsAt: (range: Range) => WordsAt | null
+  /** The table or diagram an element is in, for the button beside it: its ID and its element. */
+  wholeBlockAt: (element: Element) => WholeBlockAt | null
   run: (action: Exclude<Action, 'link' | 'table' | 'heading' | 'image'>) => void
   /** The caret's block made a heading of this level, 1 to 6, or back into text with 0. */
   heading: (level: number) => void
@@ -215,6 +219,24 @@ export interface RichEditor {
   /** Uploads image files (the Image button's), to go in after the block the caret's in. */
   addImages: (files: File[]) => void
   destroy: () => void
+}
+
+/**
+ * Words selected on a page, as a comment names them while people type: the block they're in (its ID),
+ * where they start and end in its plain text, and the words.
+ */
+export interface WordsAt {
+  block: string
+  from: number
+  to: number
+  quote: string
+}
+
+/** A block a comment can be on as a whole from the editor: a table, or code (a diagram is drawn code). */
+export interface WholeBlockAt {
+  block: string
+  kind: 'table' | 'code' | 'diagram'
+  element: HTMLElement
 }
 
 /**
@@ -358,37 +380,53 @@ function markDecorations(doc: Node, marks: PageMark[]): DecorationSet {
 }
 
 /**
- * A comment's words in a block, as positions in the document: at its offsets in the block's text if
- * its words are there, or else where its words are nearest them; null if they aren't in it.
+ * A block's text, as its plain text counts it (core's `collapse`): the gaps between its paragraphs,
+ * cells and line breaks are whitespace, each run of whitespace one space, none at either end; and
+ * where each character of it is in the document (-1 for a space that stands for a gap).
  */
-function inBlock(block: Node, pos: number, mark: { from: number; to: number; quote: string }): [number, number] | null {
-  // each character of the block's text, as its plain text counts them, and where it is (-1 between
-  // paragraphs and at a line break, which count as one)
-  const at: number[] = []
-  let text = ''
-  let started = false
+function blockText(block: Node, pos: number): { at: number[]; text: string } {
+  // its characters as they are, the gaps as whitespace
+  const raw: { ch: string; at: number }[] = []
   block.descendants((node, offset) => {
     // a nested list's items are blocks of their own
     if (node !== block && (node.type.name === 'bullet_list' || node.type.name === 'ordered_list')) {
       return false
     }
-    if (node.isTextblock) {
-      if (started) {
-        at.push(-1)
-        text += '\n'
-      }
-      started = true
+    if (node.isTextblock || node.type.name === 'hardbreak') {
+      raw.push({ ch: '\n', at: -1 })
     } else if (node.isText) {
       for (let i = 0; i < node.text!.length; i++) {
-        at.push(pos + 1 + offset + i)
+        raw.push({ ch: node.text![i]!, at: pos + 1 + offset + i })
       }
-      text += node.text
-    } else if (node.type.name === 'hardbreak') {
-      at.push(-1)
-      text += '\n'
     }
     return true
   })
+  // then collapsed
+  const at: number[] = []
+  let text = ''
+  let space: number | null = null
+  for (const c of raw) {
+    if (/\s/.test(c.ch)) {
+      space ??= c.at
+      continue
+    }
+    if (space !== null && text.length > 0) {
+      text += ' '
+      at.push(space)
+    }
+    space = null
+    text += c.ch
+    at.push(c.at)
+  }
+  return { at, text }
+}
+
+/**
+ * A comment's words in a block, as positions in the document: at its offsets in the block's text if
+ * its words are there, or else where its words are nearest them; null if they aren't in it.
+ */
+function inBlock(block: Node, pos: number, mark: { from: number; to: number; quote: string }): [number, number] | null {
+  const { at, text } = blockText(block, pos)
   let from = mark.from
   let to = mark.to
   if (text.slice(from, to) !== mark.quote) {
@@ -1121,6 +1159,75 @@ export async function createRichEditor(options: RichOptions): Promise<RichEditor
       if (marksKey.getState(v.state)?.active !== id) {
         v.dispatch(v.state.tr.setMeta(marksKey, { active: id }))
       }
+    },
+    wordsAt: (range) => {
+      const v = view()
+      let start: number
+      let end: number
+      try {
+        start = v.posAtDOM(range.startContainer, range.startOffset)
+        end = v.posAtDOM(range.endContainer, range.endOffset)
+      } catch {
+        return null
+      }
+      // the innermost block with an ID that it starts in: a list item's paragraph is its item's
+      const $start = v.state.doc.resolve(Math.min(start, end))
+      for (let depth = $start.depth; depth > 0; depth--) {
+        const node = $start.node(depth)
+        const id = node.attrs['blockId'] as string | null | undefined
+        if (!id) {
+          continue
+        }
+        const pos = $start.before(depth)
+        const { at, text } = blockText(node, pos)
+        const last = Math.min(Math.max(start, end), pos + node.nodeSize)
+        let from = at.findIndex((p) => p >= Math.min(start, end))
+        let to = at.findLastIndex((p) => p >= 0 && p < last) + 1
+        while (from >= 0 && from < to && /\s/.test(text[from]!)) {
+          from++
+        }
+        while (to > from && /\s/.test(text[to - 1]!)) {
+          to--
+        }
+        return from >= 0 && to > from ? { block: id, from, to, quote: text.slice(from, to) } : null
+      }
+      return null
+    },
+    wholeBlockAt: (element) => {
+      const v = view()
+      if (!v.dom.contains(element)) {
+        return null
+      }
+      let inside: number
+      try {
+        inside = v.posAtDOM(element, 0)
+      } catch {
+        return null
+      }
+      const $at = v.state.doc.resolve(inside)
+      const candidates: Array<{ node: Node; pos: number }> = []
+      for (let depth = $at.depth; depth > 0; depth--) {
+        candidates.push({ node: $at.node(depth), pos: $at.before(depth) })
+      }
+      // a drawn diagram is a node of its own, and the position is just before it
+      if ($at.nodeAfter) {
+        candidates.unshift({ node: $at.nodeAfter, pos: inside })
+      }
+      for (const { node, pos } of candidates) {
+        const id = node.attrs['blockId'] as string | null | undefined
+        const name = node.type.name
+        if (!id || (name !== 'table' && name !== 'code_block')) {
+          continue
+        }
+        const dom = v.nodeDOM(pos)
+        if (!(dom instanceof HTMLElement)) {
+          return null
+        }
+        const kind =
+          name === 'table' ? 'table' : /^mermaid$/i.test(String(node.attrs['language'] ?? '')) ? 'diagram' : 'code'
+        return { block: id, kind, element: dom }
+      }
+      return null
     },
     movedWords: () => {
       const out = moved

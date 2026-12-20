@@ -11,6 +11,9 @@ export interface TextSelection {
   end: number
   // the section it's in: its heading's text and where the heading starts
   section: { title: string; heading: number } | null
+  // in an editor, where start and end aren't known: the block it's in (its ID) and where the words
+  // start and end in the block's plain text
+  block?: { id: string; from: number; to: number }
 }
 
 const RUN = '[data-text-start]'

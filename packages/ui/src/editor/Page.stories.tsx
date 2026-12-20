@@ -3,9 +3,12 @@
 // (core's draftChanges). Read shows what it would send.
 import { useMemo, useRef, useState } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { buildDraft, createIdea, type DraftChange, draftChanges } from '@ideaf/core'
-import { expect, userEvent, waitFor, within } from 'storybook/test'
+import { buildDraft, createIdea, type DraftChange, draftChanges, parseMarkdown } from '@ideaf/core'
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test'
+import { type BlockTarget, SelectionMenu } from '../comments/SelectionMenu.tsx'
+import type { TextSelection } from '../comments/selection.ts'
 import { Button } from '../controls/Button.tsx'
+import { editorLocator } from './locator.ts'
 import { MarkdownEditor, type MarkdownEditorHandle } from './MarkdownEditor.tsx'
 import type { PageMark } from './milkdown.ts'
 
@@ -37,18 +40,39 @@ const COMMENTS: PageMark[] = [
   { id: 'c2', heading: 's9' },
 ]
 
-function Page({ comments, active }: { comments?: PageMark[]; active?: string }) {
+function Page({
+  comments,
+  active,
+  onComment,
+  onBlockComment,
+}: {
+  comments?: PageMark[]
+  active?: string
+  /** Comments started in the editor (a brainstorm's): the menu by a selection, and the button beside a table. */
+  onComment?: (selection: TextSelection, body: string, pending: boolean) => void
+  onBlockComment?: (block: BlockTarget, body: string, pending: boolean) => void
+}) {
   // the draft, as the server keeps it: Save applies the changes to it, as change_draft does
   const opened = () => createIdea([{ path: 'offline.md', source: FILE }])
   const [idea, setIdea] = useState(opened)
   const file = idea.files[0]!
   const [value, setValue] = useState(file.source)
   const editor = useRef<MarkdownEditorHandle>(null)
+  const page = useRef<HTMLDivElement>(null)
+  const locator = useMemo(() => editorLocator(editor), [])
   const [read, setRead] = useState('')
   // a new one only when it's saved
   const saved = useMemo(() => ({ source: idea.files[0]!.source, ids: idea.files[0]!.unitIds }), [idea])
   return (
-    <div style={{ maxWidth: '48rem' }}>
+    <div ref={page} style={{ maxWidth: '48rem' }}>
+      {(onComment || onBlockComment) && (
+        <SelectionMenu
+          documentRef={page}
+          locator={locator}
+          {...(onComment ? { onComment } : {})}
+          {...(onBlockComment ? { onBlockComment } : {})}
+        />
+      )}
       <MarkdownEditor
         ref={editor}
         flavor="page"
@@ -571,5 +595,105 @@ export const BlockComment: Story = {
     })
     await expect(item).toHaveTextContent('A banner says the app is offline.')
     await waitFor(() => expect(item).toHaveClass('is-active'))
+  },
+}
+
+// Words selected in the editor, and Comment in the menu by them: named by their block and where they
+// are in its text, as a brainstorm's comment is, since there's no version for a range to be in
+export const CommentOnWords: Story = {
+  args: { onComment: fn() },
+  play: async ({ args, canvasElement }) => {
+    const box = await surface(canvasElement)
+    const field = textNode(box, 'Field teams')
+    await select(box, field, 12, field, 23)
+    field.parentElement!.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }))
+    const page = within(document.body)
+    await userEvent.click(await page.findByRole('button', { name: 'Comment' }))
+    const form = await page.findByRole('textbox', { name: 'Comment' })
+    await waitFor(() => expect(form).toHaveFocus())
+    await userEvent.keyboard('Which basements?')
+    await userEvent.click(page.getByRole('button', { name: 'Comment' }))
+    await waitFor(() =>
+      expect(args.onComment).toHaveBeenCalledWith(
+        expect.objectContaining({ quote: 'lose signal', block: { id: 'b3', from: 12, to: 23 } }),
+        'Which basements?',
+        false,
+      ),
+    )
+  },
+}
+
+// Words in a list item: the item is their block, and the spaces selected around them are left out
+export const CommentOnAListItem: Story = {
+  args: { onComment: fn() },
+  play: async ({ args, canvasElement }) => {
+    const box = await surface(canvasElement)
+    const item = textNode(box, 'A banner says')
+    await select(box, item, 1, item, 9)
+    item.parentElement!.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }))
+    const page = within(document.body)
+    await userEvent.click(await page.findByRole('button', { name: 'Comment' }))
+    await waitFor(() => expect(page.getByRole('textbox', { name: 'Comment' })).toHaveFocus())
+    await userEvent.keyboard('Where on the screen?')
+    await userEvent.click(page.getByRole('button', { name: 'Comment' }))
+    await waitFor(() =>
+      expect(args.onComment).toHaveBeenCalledWith(
+        expect.objectContaining({ quote: 'banner', block: { id: 'b6', from: 2, to: 8 } }),
+        'Where on the screen?',
+        false,
+      ),
+    )
+  },
+}
+
+// Words across a table's cells: counted as the server counts the table's text, each gap between cells
+// one space, so the quote and where it is match the server's
+export const CommentAcrossCells: Story = {
+  args: { onComment: fn() },
+  play: async ({ args, canvasElement }) => {
+    const parsed = parseMarkdown(FILE)
+    const table = parsed.units.find((u) => u.kind === 'table')!
+    const tableText = parsed.plain.text.slice(table.plainStart, table.plainEnd)
+    const box = await surface(canvasElement)
+    const queued = textNode(box, 'Queued')
+    const clock = textNode(box, 'A clock')
+    await select(box, queued, 0, clock)
+    clock.parentElement!.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }))
+    const page = within(document.body)
+    await userEvent.click(await page.findByRole('button', { name: 'Comment' }))
+    await waitFor(() => expect(page.getByRole('textbox', { name: 'Comment' })).toHaveFocus())
+    await userEvent.keyboard('Is a clock clear enough?')
+    await userEvent.click(page.getByRole('button', { name: 'Comment' }))
+    const from = tableText.indexOf('Queued A clock')
+    await expect(from).toBeGreaterThan(0)
+    await waitFor(() =>
+      expect(args.onComment).toHaveBeenCalledWith(
+        expect.objectContaining({ quote: 'Queued A clock', block: { id: 'b8', from, to: from + 14 } }),
+        'Is a clock clear enough?',
+        false,
+      ),
+    )
+  },
+}
+
+// Point at a table in the editor, and the button beside it comments on the whole table, by its ID
+export const CommentOnATable: Story = {
+  args: { onBlockComment: fn() },
+  play: async ({ args, canvasElement }) => {
+    const box = await surface(canvasElement)
+    const cell = textNode(box, 'Queued').parentElement!
+    cell.dispatchEvent(new PointerEvent('pointermove', { bubbles: true }))
+    const page = within(document.body)
+    await userEvent.click(await page.findByRole('button', { name: 'Comment on this table' }))
+    const form = await page.findByRole('dialog', { name: 'Comment on the block' })
+    await userEvent.type(await within(form).findByRole('textbox', { name: 'Comment' }), 'Add a row for failed')
+    await userEvent.click(within(form).getByRole('button', { name: 'Comment' }))
+    await waitFor(() =>
+      expect(args.onBlockComment).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'b8', label: 'table' }),
+        'Add a row for failed',
+        false,
+      ),
+    )
   },
 }

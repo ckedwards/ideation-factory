@@ -30,7 +30,17 @@ import type { ExternalImages, ImageMedia } from '../document/MarkdownImage.tsx'
 import type { Node } from '@milkdown/kit/prose/model'
 import type { LiveDoc } from './live.ts'
 import type { UploadOptions } from './uploads.ts'
-import type { Action, Flavor, PageMark, RichEditor, RichOptions, Selection, TableOp } from './milkdown.ts'
+import type {
+  Action,
+  Flavor,
+  PageMark,
+  RichEditor,
+  RichOptions,
+  Selection,
+  TableOp,
+  WholeBlockAt,
+  WordsAt,
+} from './milkdown.ts'
 import { type PlainEdit, plainEdit, plainHeading, plainLink, plainShortcut, plainTable } from './plain.ts'
 import { ContextMenu, type ContextMenuAt } from './ContextMenu.tsx'
 import { EditorOwner } from './owner.ts'
@@ -125,6 +135,10 @@ export interface MarkdownEditorHandle {
   movedWords: () => MovedWords[]
   /** Another document of this page as the file it writes, with its blocks' IDs (a live draft's, as last confirmed); null on the Markdown side. */
   fileOf: (doc: Node) => { source: string; ids: Array<string | null> } | null
+  /** Where a selection on the page is, for a comment on it; null on the Markdown side, or outside a block. */
+  wordsAt: (range: Range) => WordsAt | null
+  /** The table or diagram an element of the page is in, for the button beside it; null on the Markdown side. */
+  wholeBlockAt: (element: Element) => WholeBlockAt | null
 }
 
 const STORED = 'ideaf:editor:markdown'
@@ -254,6 +268,8 @@ export function MarkdownEditor(props: MarkdownEditorProps) {
       blocks: () => (plain ? blocksOfSource(savedBlocks(), props.value) : (rich?.blocks() ?? savedBlocks())),
       movedWords: () => (plain ? [] : (rich?.movedWords() ?? [])),
       fileOf: (doc) => (plain || !rich ? null : rich.fileOf(doc)),
+      wordsAt: (range) => (plain || !rich ? null : rich.wordsAt(range)),
+      wholeBlockAt: (element) => (plain || !rich ? null : rich.wholeBlockAt(element)),
     }),
     [plain, rich, props.value],
   )

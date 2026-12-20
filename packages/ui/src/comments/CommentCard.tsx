@@ -78,6 +78,8 @@ export interface CommentCardProps {
   onResolve?: ((resolved: boolean) => void) | undefined
   // accepts it into the idea's draft: committing the draft makes the version
   onAddToDraft?: (() => void) | undefined
+  /** What accepting a suggestion says: "Add to draft", or in a brainstorm, whose text it changes at once, "Accept". */
+  acceptLabel?: string | undefined
   onReject?: (() => void) | undefined
   onViewInVersion?: ((version: number) => void) | undefined
   // more actions in the footer, from the page
@@ -98,6 +100,7 @@ export function CommentCard({
   addToReview = false,
   onResolve,
   onAddToDraft,
+  acceptLabel = 'Add to draft',
   onReject,
   onViewInVersion,
   extra,
@@ -237,7 +240,7 @@ export function CommentCard({
             <div className="suggestion-actions" onClick={(event) => event.stopPropagation()}>
               {onAddToDraft && (
                 <Button variant="primary" size="sm" onClick={onAddToDraft}>
-                  Add to draft
+                  {acceptLabel}
                 </Button>
               )}
               <Button variant="ghost" size="sm" onClick={onReject}>
