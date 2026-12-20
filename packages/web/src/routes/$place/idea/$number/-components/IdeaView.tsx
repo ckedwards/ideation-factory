@@ -12,7 +12,7 @@
 // the draft has them, started from the editor too, and its second tab is the draft's earlier drafts.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { type Anchor, imagePaths, isImagePath, parseMarkdown, suggestionSource } from '@ideaf/core'
-import { type FileTreeFile, type NameBox, RelativeTime, type RowMenuItem, Toast } from '@ideaf/ui'
+import { type FileTreeFile, type NameBox, RelativeTime, type RowMenuItem, StatusPill, Toast } from '@ideaf/ui'
 import { useLiveSuspenseQuery } from '@tanstack/react-db'
 import { useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
@@ -38,7 +38,7 @@ import { useClosedFolders } from './closed-folders.ts'
 import { useFileActions } from './file-actions.tsx'
 import { FileNameDialog } from './FileNameDialog.tsx'
 import { type FocusPhase, FocusView } from './FocusView.tsx'
-import { actorOf, type FileView, personOf, place, type Thread } from './view.ts'
+import { actorOf, type FileView, personOf, place, statusOf, type Thread } from './view.ts'
 
 export interface IdeaViewProps {
   id: string
@@ -555,6 +555,7 @@ function FilesView({ id, links, v, base: wantedBase, file: path, comment: opened
     },
     file: file.id,
     shownFile: file,
+    viewOf: (fileId) => views.find((f) => f.view.id === fileId)?.view,
     latestFiles: pulled.files,
     threads,
     people,
@@ -1008,25 +1009,30 @@ function FilesView({ id, links, v, base: wantedBase, file: path, comment: opened
           key={openings}
           title={idea.title}
           version={
-            <>
-              v{version}
-              {' · '}
-              <RelativeTime at={at} />
-            </>
+            brainstorm ? (
+              <StatusPill {...statusOf(idea.status)} brainstorm />
+            ) : (
+              <>
+                v{version}
+                {' · '}
+                <RelativeTime at={at} />
+              </>
+            )
           }
           // the draft's images on the draft's pages, while it's open; the version's otherwise
           images={(path) => ({
             image: imageResolver(path, viewing ? draftImages.data : shownImages.data),
             external: shownImages.data?.externalImages ?? 'click',
           })}
-          pages={focusViews.map(({ view: at, titles: named, state, path: shownPath }) => ({
+          pages={focusViews.map(({ view: at, titles: named, state, path: shownPath }, i) => ({
             id: at.id,
             path: shownPath,
             source: at.source,
             state,
-            // its open threads, in the version being read
+            // its open threads, in the version being read; a brainstorm's on it as a whole with the first file's
             comments: threads.flatMap((thread) => {
-              const where = place(thread, at)
+              const onIdea = brainstorm && thread.anchor?.kind === 'idea'
+              const where = onIdea ? (i === 0 ? { kind: 'file' as const } : null) : place(thread, at)
               const info = where && where.kind !== 'outdated' ? commentInfo(thread, people, named, drafted) : null
               return where && info && !info.resolved
                 ? [{ info, place: where, pending: thread.id.startsWith('pending-') }]
