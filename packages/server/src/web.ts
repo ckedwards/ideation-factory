@@ -59,11 +59,15 @@ export function staticWebApp(dir: string): WebApp {
 export function devWebApp(base: string): WebApp {
   return async (request) => {
     const url = new URL(request.url)
+    // Vite refuses hosts it doesn't know (DNS rebinding): it's asked as itself, whatever address the
+    // browser used (one served over HTTPS, such as tailscale serve's)
+    const headers = new Headers(request.headers)
+    headers.delete('host')
     let response: Response
     try {
       response = await fetch(new URL(url.pathname + url.search, base), {
         method: request.method,
-        headers: request.headers,
+        headers,
         redirect: 'manual',
       })
     } catch {
@@ -73,10 +77,10 @@ export function devWebApp(base: string): WebApp {
       )
     }
     // fetch has already decompressed the body
-    const headers = new Headers(response.headers)
-    headers.delete('content-encoding')
-    headers.delete('content-length')
-    return new Response(response.body, { status: response.status, headers })
+    const out = new Headers(response.headers)
+    out.delete('content-encoding')
+    out.delete('content-length')
+    return new Response(response.body, { status: response.status, headers: out })
   }
 }
 
