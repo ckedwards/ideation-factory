@@ -355,11 +355,13 @@ export function createHandlers(actors: Client<Registry>): Handlers<Operations> {
         }
         const version = input.version ?? summary.latest
         const viewer = reviewerOf(caller)
-        // the latest read without naming it: a brainstorm's is 0, which isn't a version to ask for
+        // every read at one version, so a commit meanwhile can't mix two; a brainstorm's latest unnamed,
+        // so one that becomes version 1 meanwhile is read at 1 rather than refused
+        const at = version > 0 ? version : undefined
         const [files, outline, comments, reviews] = await Promise.all([
-          idea.pull(input.version),
-          idea.outline(input.version),
-          idea.comments(input.version, viewer),
+          idea.pull(at),
+          idea.outline(at),
+          idea.comments(at, viewer),
           reviewsWith(input.idea, viewer, page.grants),
         ])
         return {
@@ -492,11 +494,9 @@ export function createHandlers(actors: Client<Registry>): Handlers<Operations> {
         read(async () => {
           const idea = ideaOf(input.idea)
           const v = input.version ?? (await idea.summary())?.latest ?? notFound("this idea doesn't exist")
-          // the latest read without naming it: a brainstorm's is 0, which isn't a version to ask for
-          const [files, comments] = await Promise.all([
-            idea.outline(input.version),
-            idea.comments(input.version, reviewerOf(caller)),
-          ])
+          // every read at one version (see openIdea)
+          const at = v > 0 ? v : undefined
+          const [files, comments] = await Promise.all([idea.outline(at), idea.comments(at, reviewerOf(caller))])
           return { version: v, files, comments: openThreads(comments) }
         }),
       ),

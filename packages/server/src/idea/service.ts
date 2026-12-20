@@ -873,8 +873,17 @@ export class IdeaService {
   }
 
   /** A transaction through RivetKit's own (c.db.transaction), with a Kysely bound to it. */
-  #transaction<T>(fn: (db: Kysely<IdeaDB>) => Promise<T>): Promise<T> {
-    return this.#sql.transaction((tx) => fn(sqliteKysely<IdeaDB>(tx)))
+  async #transaction<T>(fn: (db: Kysely<IdeaDB>) => Promise<T>): Promise<T> {
+    // one at a time (the actor's database is), so who joins in this one is known when it commits
+    try {
+      const result = await this.#sql.transaction((tx) => fn(sqliteKysely<IdeaDB>(tx)))
+      for (const user of this.#joinedNow) {
+        this.#joined.add(user)
+      }
+      return result
+    } finally {
+      this.#joinedNow.clear()
+    }
   }
 
   // --- writes -------------------------------------------------------------------
@@ -2168,13 +2177,15 @@ export class IdeaService {
    * awake, not with every keystroke: told again after it wakes, it subscribes nobody twice. True if told.
    */
   async #joining(tx: Kysely<IdeaDB>, at: number, by: Caller): Promise<boolean> {
-    if (by.purpose !== 'me' || this.#joined.has(by.user)) {
+    if (by.purpose !== 'me' || this.#joined.has(by.user) || this.#joinedNow.has(by.user)) {
       return false
     }
-    if ((await Q.meta(tx, {}))[0]?.latest !== 0) {
+    // the latest held, which typing and draft changes have loaded: no read in an idea's every keystroke
+    const latest = this.#latest ? this.#latest.version : (await Q.meta(tx, {}))[0]?.latest
+    if (latest !== 0) {
       return false
     }
-    this.#joined.add(by.user)
+    this.#joinedNow.add(by.user)
     await this.#tell(tx, [{ kind: 'joined', actor: by, at, detail: {} }], at)
     return true
   }
@@ -2576,6 +2587,8 @@ export class IdeaService {
   /** Typing: stored, with the IDs new blocks take, and sent to everyone editing the file. */
   /** Who has typed in this brainstorm since the actor woke, the directory told (#joining). */
   readonly #joined = new Set<string>()
+  /** Who joins in the transaction running now: in #joined once it commits. */
+  readonly #joinedNow = new Set<string>()
 
   /** Typing taken, or why not; `told`: the outbox has something for the directory to send. */
   async typing(t: Typing): Promise<{ result: TypingResult; events: IdeaEvent[]; told?: boolean }> {
