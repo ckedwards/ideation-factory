@@ -5,6 +5,10 @@
   height: calc(100vh - var(--app-bar-height, 0px));
   font-family: var(--font-ui);
 }
+/* a brainstorm: no tabs, so the page comes straight after the bar */
+.idea-frame.is-brainstorm {
+  grid-template-rows: auto minmax(0, 1fr);
+}
 .idea-frame-page {
   min-height: 0;
   /* a page in three slots scrolls each on its own; any other (moving it) scrolls here */
@@ -95,6 +99,10 @@
   .idea-bar-actions,
   .idea-bar-mode {
     margin-left: auto;
+  }
+  /* a brainstorm's has the editor's beside its own: together, at the right */
+  .is-brainstorm .idea-bar-mode:not(:empty) + .idea-bar-actions {
+    margin-left: 0;
   }
 }
 /* a narrow window: the title wraps too, and the page scrolls as one */

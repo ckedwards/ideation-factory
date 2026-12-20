@@ -50,6 +50,20 @@ export interface CommentsDeps {
   tokenEveryMs?: number
 }
 
+/**
+ * Words in a brainstorm, as a new thread sends them: by their block and quoted (the API's `words`), as
+ * a brainstorm has no version for a range to be in. The thread's own anchor is where it shows meanwhile.
+ */
+export interface WordsInput {
+  kind: 'words'
+  block: string
+  quote: string
+  start?: number
+}
+
+/** A thread being written: in a brainstorm, the words it's on as the server takes them. */
+export type NewThread = Thread & { words?: WordsInput | undefined }
+
 /** The ID for a comment or reply not yet saved: the server gives it its own. */
 export const pendingId = () => `pending-${crypto.randomUUID()}`
 
@@ -237,16 +251,19 @@ export function commentsCollection(idea: string, deps: CommentsDeps) {
     },
 
     onInsert: async ({ transaction }) => {
-      for (const { modified: thread } of transaction.mutations) {
+      for (const { modified } of transaction.mutations) {
+        const thread: NewThread = modified
         const anchor = thread.anchor
+        const words = thread.words
         if (thread.suggestion) {
-          if (anchor?.kind !== 'text') {
+          const on = words ?? (anchor?.kind === 'text' ? anchor : null)
+          if (!on) {
             throw new Error('a suggestion is on a selection of text')
           }
           const { comment } = await api.suggestEdit({
             idea,
             version: thread.version,
-            anchor: { kind: 'text', file: anchor.file, start: anchor.start, end: anchor.end },
+            anchor: on.kind === 'words' ? on : { kind: 'text', file: on.file, start: on.start, end: on.end },
             new: thread.suggestion.new,
             ...(thread.body ? { body: thread.body } : {}),
             ...(thread.pending ? { pending: true } : {}),
@@ -258,8 +275,9 @@ export function commentsCollection(idea: string, deps: CommentsDeps) {
           idea,
           version: thread.version,
           body: thread.body,
-          anchor:
-            anchor?.kind === 'text'
+          anchor: words
+            ? words
+            : anchor?.kind === 'text'
               ? { kind: 'text', file: anchor.file, start: anchor.start, end: anchor.end }
               : anchor?.kind === 'section'
                 ? { kind: 'section', section: anchor.section }

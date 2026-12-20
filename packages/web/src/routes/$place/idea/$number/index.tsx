@@ -1,6 +1,8 @@
 // An idea's overview: its files and details, what it is, everything that
 // happened to it, and its review, with its comments, status and verdicts live.
 // The idea's frame (route.tsx) has its title, status and actions above it.
+// A brainstorm (no version yet) has no overview: its address is its one page,
+// the draft's editor (IdeaView).
 import { useState } from 'react'
 import { parseMarkdown } from '@ideaf/core'
 import { Toast } from '@ideaf/ui'
@@ -9,6 +11,7 @@ import { useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-quer
 import { createFileRoute } from '@tanstack/react-router'
 import { meQuery, teamQuery } from '../../../../api.ts'
 import { type ActivityItem, IdeaOverview } from './-components/IdeaOverview.tsx'
+import { IdeaView } from './-components/IdeaView.tsx'
 import { ideaLinks } from './-components/links.ts'
 import { useClosedFolders } from './-components/closed-folders.ts'
 import { imagesQuery, isListedFile, isStored } from './-components/images.ts'
@@ -31,8 +34,20 @@ export const Route = createFileRoute('/$place/idea/$number/')({
       queryClient.query({ ...reviewsQuery(idea), staleTime: 5_000 }),
     ])
   },
-  component: Overview,
+  component: OverviewOrBrainstorm,
 })
+
+function OverviewOrBrainstorm() {
+  const { idea: id, place, number } = Route.useRouteContext()
+  const { data: idea } = useSuspenseQuery(ideaQuery(id))
+  // turned into an idea while it's open, it stays this page, on version 1: the overview's for next time
+  const [opened, setOpened] = useState({ id, brainstorm: idea.latest === 0 })
+  if (opened.id !== id) {
+    setOpened({ id, brainstorm: idea.latest === 0 })
+  }
+  const brainstorm = opened.id === id ? opened.brainstorm : idea.latest === 0
+  return brainstorm ? <IdeaView id={id} links={ideaLinks(place, number)} /> : <Overview />
+}
 
 function Overview() {
   const { idea: id, place, number } = Route.useRouteContext()

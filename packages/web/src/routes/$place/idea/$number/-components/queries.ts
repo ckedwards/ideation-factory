@@ -16,17 +16,18 @@ export const ideaRefQuery = (place: string, number: number) =>
 export const ideaQuery = (idea: string) =>
   queryOptions({ queryKey: ['idea', idea], queryFn: () => api.getIdea({ idea }) })
 
+// version 0 is a brainstorm's, which has none: no files and no outline (its text is its draft's)
 export const filesQuery = (idea: string, version: number) =>
   queryOptions({
     queryKey: ['idea', idea, 'files', version],
-    queryFn: () => api.pull({ idea, version }),
+    queryFn: () => (version === 0 ? { version: 0, files: [] } : api.pull({ idea, version })),
     staleTime: Infinity,
   })
 
 export const outlineQuery = (idea: string, version: number) =>
   queryOptions({
     queryKey: ['idea', idea, 'outline', version],
-    queryFn: async () => (await api.showBlocks({ idea, version })).files,
+    queryFn: async () => (version === 0 ? [] : (await api.showBlocks({ idea, version })).files),
     staleTime: Infinity,
   })
 
@@ -45,7 +46,10 @@ export const commentsQuery = (idea: string, version: number) =>
     queryFn: () => api.listComments({ idea, version }),
   })
 
-/** The idea's draft, for people with edit access: changed by them and others, live (the socket's draft event). */
+/**
+ * The idea's draft, for people with edit access, and anyone who can see a brainstorm: changed by them
+ * and others, live (the socket's draft event).
+ */
 export const draftQuery = (idea: string) =>
   queryOptions({ queryKey: ['idea', idea, 'draft'], queryFn: () => api.getDraft({ idea }) })
 

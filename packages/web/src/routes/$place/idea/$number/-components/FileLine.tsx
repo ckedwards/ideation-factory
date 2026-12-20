@@ -16,9 +16,11 @@ export interface FileLineProps {
   onComment?: (() => void) | undefined
   /** The file's own ⋯: renaming or deleting it (restoring it, deleted), for someone who can edit. */
   menu?: RowMenuItem[] | undefined
+  /** Opens the focus view, where the page has no toolbar of its own to (a brainstorm's editor). */
+  onFocusView?: (() => void) | undefined
 }
 
-export function FileLine({ path, version, count, onComment, menu }: FileLineProps) {
+export function FileLine({ path, version, count, onComment, menu, onFocusView }: FileLineProps) {
   return (
     <span className="file-line">
       <span className="file-line-path">{path}</span>
@@ -30,6 +32,11 @@ export function FileLine({ path, version, count, onComment, menu }: FileLineProp
         </Button>
       )}
       {menu && menu.length > 0 && <RowMenu label={path} groups={[{ items: menu }]} />}
+      {onFocusView && (
+        <Button size="sm" variant="ghost" className="file-line-focus" onClick={onFocusView}>
+          Focus view
+        </Button>
+      )}
     </span>
   )
 }

@@ -5,6 +5,11 @@
 // open the idea's draft on the latest version here and change it (editing.tsx),
 // and accept suggestions into it.
 // The routes say which version, which file and what to compare against.
+//
+// A brainstorm (an idea with no version yet) is its draft: the draft's files stand where a version's
+// would, someone who can edit it has the editor open from the start (nothing to close it back to), and
+// someone with view access reads the draft's text, read again as people type. Its comments are where
+// the draft has them, started from the editor too, and its second tab is the draft's earlier drafts.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { type Anchor, imagePaths, isImagePath, parseMarkdown, suggestionSource } from '@ideaf/core'
 import { type FileTreeFile, type NameBox, RelativeTime, type RowMenuItem, Toast } from '@ideaf/ui'
@@ -17,6 +22,10 @@ import { IdeaPage } from './IdeaPage.tsx'
 import type { IdeaLinks } from './links.ts'
 import { useEditing } from './editing.tsx'
 import { commentsOf } from './live.ts'
+import type { WordsInput } from './comments.ts'
+import type { Draft } from './editing.tsx'
+import type { DraftCommenting } from './DraftEditor.tsx'
+import type { WordsAt } from '@ideaf/ui/editor'
 import { commentsQuery, draftQuery, filesQuery, ideaQuery, outlineQuery, reviewsQuery } from './queries.ts'
 import { imageResolver, imagesQuery, isListedFile, isStored } from './images.ts'
 import { ImageFile } from './ImageFile.tsx'
@@ -51,19 +60,124 @@ export function versionsOf(at: { v?: number | undefined; base?: number | undefin
   return { version, base: at.base && at.base < version ? at.base : null }
 }
 
-export function IdeaView({ id, links, v, base: wantedBase, file: path, comment: opened, view }: IdeaViewProps) {
+export function IdeaView(props: IdeaViewProps) {
+  const { data: idea } = useSuspenseQuery(ideaQuery(props.id))
+  // a brainstorm's page is its draft: read before anything's shown (the route has it already, mostly)
+  const draft = useQuery({ ...draftQuery(props.id), enabled: idea.latest === 0 })
+  if (idea.latest === 0 && !draft.data) {
+    return (
+      <p className="draft-editor-opening" role="status">
+        {draft.error ? `The brainstorm couldn’t be read: ${draft.error.message}` : 'Opening…'}
+      </p>
+    )
+  }
+  return <FilesView {...props} />
+}
+
+/**
+ * A brainstorm's draft as a version's files and outline would be, for the page to read: its pages, and
+ * their units by ID (a heading's title its text).
+ */
+function draftAsVersion(draft: Draft) {
+  return {
+    files: {
+      version: 0,
+      files: draft.files.map((f) => ({ file: f.file, path: f.path, hash: '', content: f.content })),
+    },
+    outlines: draft.files.map((f) => ({
+      id: f.file,
+      path: f.path,
+      entries: f.units.map((u) => ({
+        id: u.id,
+        kind: u.kind,
+        path: u.kind === 'heading' ? [u.source.replace(/^#+\s*/, '').trim()] : [],
+        section: null,
+        level: u.level,
+        source: u.source,
+      })),
+    })),
+  }
+}
+
+/**
+ * Words of a file, as a brainstorm's comment names them: the block they start in (or, starting between
+ * two, the next), clipped to it, and quoted. A brainstorm's text is read again as people type, so the
+ * words selected (`selected`, as the page showed them) may have moved since: they're found where they
+ * are now, nearest where they were; null if they're gone.
+ */
+function wordsIn(
+  at: FileView,
+  anchor: Extract<Anchor, { kind: 'text' }>,
+  selected?: string,
+): { anchor: Extract<Anchor, { kind: 'text' }>; words: WordsInput } | null {
+  const parsed = parseMarkdown(at.source)
+  const text = parsed.plain.text
+  const squeeze = (s: string) => s.replace(/\s+/g, ' ').trim()
+  let { start, end } = anchor
+  // the selection's words in the block they start in: what's looked for if the text's changed
+  const wanted = squeeze(selected?.split('\n').find((line) => line.trim()) ?? '')
+  if (wanted && !squeeze(text.slice(start, end)).startsWith(wanted)) {
+    let best = -1
+    for (let i = text.indexOf(wanted); i >= 0; i = text.indexOf(wanted, i + 1)) {
+      if (best < 0 || Math.abs(i - start) < Math.abs(best - start)) {
+        best = i
+      }
+    }
+    if (best < 0) {
+      return null
+    }
+    start = best
+    end = best + wanted.length
+  }
+  let i = parsed.units.findIndex((u) => start >= u.plainStart && start < u.plainEnd)
+  if (i < 0) {
+    // between two blocks: from the next one's text
+    i = parsed.units.findIndex((u) => u.plainStart >= start && u.plainStart < end && u.plainEnd > u.plainStart)
+    start = parsed.units[i]?.plainStart ?? start
+  }
+  const unit = parsed.units[i]
+  const block = at.unitIds[i]
+  if (!unit || !block) {
+    return null
+  }
+  end = Math.min(end, unit.plainEnd)
+  const quote = text.slice(start, end)
+  return quote.trim()
+    ? {
+        anchor: { ...anchor, start, end, quote },
+        words: { kind: 'words', block, quote, start: start - unit.plainStart },
+      }
+    : null
+}
+
+/** What's said when a brainstorm's words selected can't be commented on. */
+const WORDS_GONE = 'Those words have changed since you selected them: select them again.'
+
+function FilesView({ id, links, v, base: wantedBase, file: path, comment: opened, view }: IdeaViewProps) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const { data: idea } = useSuspenseQuery(ideaQuery(id))
   const latest = idea.latest
-  const [editing, setEditing] = useState(false)
+  // no version yet: the page is the draft's
+  const brainstorm = latest === 0
+  const [editingNow, setEditing] = useState(false)
+  // a brainstorm's editor is always open for whoever can edit it: there's no version to go back to
+  const editing = editingNow || (brainstorm && idea.you.edit)
+  // and stays open when it's turned into an idea, for everyone in it: what they're typing isn't lost
+  const [wasBrainstorm, setWasBrainstorm] = useState(brainstorm)
+  if (wasBrainstorm !== brainstorm) {
+    setWasBrainstorm(brainstorm)
+    if (wasBrainstorm && idea.you.edit) {
+      setEditing(true)
+    }
+  }
   const [showSource, setShowSource] = useState(false)
   const wanted = versionsOf({ v, base: wantedBase }, latest)
   const version = wanted.version
   const base = editing ? null : wanted.base
   const older = version < latest
-  // the idea's draft, for people who can edit it
-  const draft = useQuery({ ...draftQuery(id), enabled: idea.you.edit })
+  // the idea's draft, for people who can edit it, and anyone reading a brainstorm
+  const draft = useQuery({ ...draftQuery(id), enabled: idea.you.edit || brainstorm })
   // on the latest version, the draft's files: a path it gives a file finds it, and the tree's actions
   // change it (opening it)
   const drafting = idea.you.edit && !older && base === null && draft.data ? draft.data : null
@@ -72,8 +186,12 @@ export function IdeaView({ id, links, v, base: wantedBase, file: path, comment: 
   // Until then, the version's, unmarked
   const viewing = editing ? drafting : null
   const [closedFolders, setClosedFolders] = useClosedFolders(id)
-  const { data: pulled } = useSuspenseQuery(filesQuery(id, version))
-  const { data: outlines } = useSuspenseQuery(outlineQuery(id, version))
+  const { data: versionFiles } = useSuspenseQuery(filesQuery(id, version))
+  const { data: versionOutlines } = useSuspenseQuery(outlineQuery(id, version))
+  // a brainstorm's text is its draft's (IdeaView waits for it)
+  const asVersion = brainstorm && draft.data ? draftAsVersion(draft.data) : null
+  const pulled = asVersion?.files ?? versionFiles
+  const outlines = asVersion?.outlines ?? versionOutlines
   const baseFiles = useQuery({ ...filesQuery(id, base ?? 0), enabled: base !== null })
   const comments = commentsOf(id, queryClient)
   // the latest version's comments are live; an older one's are as they were read
@@ -81,7 +199,16 @@ export function IdeaView({ id, links, v, base: wantedBase, file: path, comment: 
     q.from({ thread: comments }).orderBy(({ thread }) => thread.createdAt, 'asc'),
   )
   const asOf = useQuery({ ...commentsQuery(id, version), enabled: older })
-  const threads: Thread[] = older ? (asOf.data ?? []) : live
+  // a brainstorm's are where the draft has them now, as people type, not where they were when read
+  const placedNow = brainstorm && draft.data ? new Map(draft.data.comments.map((o) => [o.id, o])) : null
+  const threads: Thread[] = older
+    ? (asOf.data ?? [])
+    : placedNow
+      ? live.map((t) => {
+          const now = placedNow.get(t.id)
+          return now ? { ...t, state: now.state, anchor: now.anchor } : t
+        })
+      : live
   const { data: me } = useSuspenseQuery(meQuery)
   // going to a file of the draft from here: in the focus view if that's where this is
   const toFile = (to: string) => links.files({ file: to, ...(view === 'focus' ? { view: 'focus' as const } : {}) })
@@ -95,13 +222,21 @@ export function IdeaView({ id, links, v, base: wantedBase, file: path, comment: 
   const ours = useRef(new Set<number>())
   useEffect(() => {
     if (latest > seenLatest.current && !v && !ours.current.has(latest)) {
-      setNote(`v${latest} just came in: now showing it.`)
+      setNote(
+        seenLatest.current === 0
+          ? 'It’s been turned into an idea: this is version 1.'
+          : `v${latest} just came in: now showing it.`,
+      )
     }
     seenLatest.current = latest
   }, [latest, v])
 
   // you've opened this version's document: reviewers' state says which version each has seen
+  // (a brainstorm has none to see)
   useEffect(() => {
+    if (version === 0) {
+      return
+    }
     api
       .markSeen({ idea: id, version })
       .then(() => queryClient.invalidateQueries({ queryKey: reviewsQuery(id).queryKey, exact: true }))
@@ -154,7 +289,7 @@ export function IdeaView({ id, links, v, base: wantedBase, file: path, comment: 
   const shownV = older ? version : undefined
   const baseFile = base !== null ? baseFiles.data?.files.find((f) => f.file === file.id) : undefined
   // the images of the version shown, and of the one it's compared with
-  const shownImages = useQuery(imagesQuery(id, version))
+  const shownImages = useQuery(imagesQuery(id, brainstorm ? 'draft' : version))
   const baseImages = useQuery({ ...imagesQuery(id, base ?? 0), enabled: base !== null })
   // the draft's images: shown while it's open, and what the tree's actions act on whenever there's a draft
   const draftImages = useQuery({ ...imagesQuery(id, 'draft'), enabled: drafting !== null })
@@ -182,26 +317,115 @@ export function IdeaView({ id, links, v, base: wantedBase, file: path, comment: 
     const found = anchor ? suggestionSource(one, anchor) : null
     return found?.ok ? found.old : null
   }
-  const anchorOf = (selection: { start: number; end: number }) => anchorIn(file, selection)
   const suggestionOf = (selection: { start: number; end: number }) => suggestionIn(file, selection)
   const suggestIn = (
     at: FileView,
-    selection: { start: number; end: number },
+    selection: { start: number; end: number; quote?: string },
     replacement: string,
     body: string,
     pending: boolean,
   ) => {
     const anchor = anchorIn(at, selection)
-    const old = suggestionIn(at, selection)
-    if (anchor && old !== null) {
-      writes.suggest(anchor, old, replacement, body, pending)
+    if (brainstorm) {
+      // no version for a range to be in: the words of the block it starts in, where they are now, and
+      // never for a review
+      const named = anchor ? wordsIn(at, anchor, selection.quote) : null
+      const one = { files: [{ id: at.id, path: at.path, source: at.source, unitIds: at.unitIds }], nextId: 0 }
+      const found = named ? suggestionSource(one, named.anchor) : null
+      if (named && found?.ok) {
+        writes.suggest(named.anchor, found.old, replacement, body, false, named.words)
+      } else {
+        setNote(WORDS_GONE)
+      }
+      return
     }
+    const old = suggestionIn(at, selection)
+    if (!anchor || old === null) {
+      return
+    }
+    writes.suggest(anchor, old, replacement, body, pending)
   }
-  /** Adds suggestions to the draft: committing it makes the version. */
+  /** A comment on a selection of a file: in a brainstorm, on the words of the block it starts in. */
+  const commentIn = (
+    at: FileView,
+    selection: { start: number; end: number; quote?: string },
+    body: string,
+    pending: boolean,
+  ) => {
+    const anchor = anchorIn(at, selection)
+    if (!anchor) {
+      if (brainstorm) {
+        setNote(WORDS_GONE)
+      }
+      return
+    }
+    if (brainstorm) {
+      const named = wordsIn(at, anchor, selection.quote)
+      if (named) {
+        writes.comment(named.anchor, body, false, named.words)
+      } else {
+        setNote(WORDS_GONE)
+      }
+      return
+    }
+    writes.comment(anchor, body, pending)
+  }
+  /** Words the editor names (a block, and where in it), in the file's text as the draft last had it. */
+  const wordsAnchor = (fileId: string, words: WordsAt): Extract<Anchor, { kind: 'text' }> | null => {
+    const at = views.find((f) => f.view.id === fileId)?.view
+    const i = at ? at.unitIds.indexOf(words.block) : -1
+    const unit = at && i >= 0 ? parseMarkdown(at.source).units[i] : undefined
+    return unit
+      ? {
+          kind: 'text',
+          file: fileId,
+          start: unit.plainStart + words.from,
+          end: unit.plainStart + words.to,
+          quote: words.quote,
+        }
+      : null
+  }
+  const asWords = (words: WordsAt): WordsInput => ({
+    kind: 'words',
+    block: words.block,
+    quote: words.quote,
+    start: words.from,
+  })
+  /** What a suggestion on words the editor names replaces: the same widening the server does. */
+  const wordsSource = (fileId: string, words: WordsAt): string => {
+    const at = views.find((f) => f.view.id === fileId)?.view
+    const anchor = wordsAnchor(fileId, words)
+    if (!at || !anchor) {
+      return words.quote
+    }
+    const found = suggestionSource({ files: [{ ...at }], nextId: 0 }, anchor)
+    return found.ok ? found.old : words.quote
+  }
+  // a brainstorm's comments, started in its editor: where the draft last had the words, meanwhile
+  const commenting: DraftCommenting | undefined =
+    brainstorm && idea.you.view
+      ? {
+          onWords: (fileId, words, body) =>
+            writes.comment(wordsAnchor(fileId, words) ?? { kind: 'file', file: fileId }, body, false, asWords(words)),
+          suggestionOf: wordsSource,
+          onSuggest: (fileId, words, replacement, body) =>
+            writes.suggest(
+              wordsAnchor(fileId, words) ?? { kind: 'text', file: fileId, start: 0, end: 0, quote: words.quote },
+              wordsSource(fileId, words),
+              replacement,
+              body,
+              false,
+              asWords(words),
+            ),
+          onWhole: (fileId, block, body) => writes.comment({ kind: 'block', file: fileId, block }, body, false),
+        }
+      : undefined
+  /** Adds suggestions to the draft: committing it makes the version. A brainstorm's text changes at once. */
   const addToDraft = (suggestions: string[]) => {
     void api.acceptSuggestions({ idea: id, suggestions }).then(
       (done) => {
-        setNote(['Added to the draft.', ...done.skipped.map((s) => `${s.id} stays open: ${s.message}.`)].join(' '))
+        const said = brainstorm ? (suggestions.length === 1 ? 'Accepted.' : 'Accepted them.') : 'Added to the draft.'
+        setNote([said, ...done.skipped.map((s) => `${s.id} stays open: ${s.message}.`)].join(' '))
         void queryClient.invalidateQueries({ queryKey: draftQuery(id).queryKey, exact: true })
       },
       (error: unknown) => setNote(`That didn’t work: ${error instanceof Error ? error.message : String(error)}`),
@@ -295,13 +519,22 @@ export function IdeaView({ id, links, v, base: wantedBase, file: path, comment: 
         count={onFile.filter((t) => !t.resolved).length}
         onComment={idea.you.view && !older && base === null ? () => setFileBox(true) : undefined}
         menu={fileMenu(file.id)}
+        // a brainstorm's page is always its editor, with no toolbar of the version's to have it
+        onFocusView={
+          brainstorm && editing && view !== 'focus'
+            ? () => {
+                enteredOn.current = draftPath ?? file.path
+                void navigate({ href: links.files({ file: draftPath ?? file.path, view: 'focus' }) })
+              }
+            : undefined
+        }
       />
       {fileBox && (
         <div className="file-line-box">
           <CommentBox
             label="Comment on the whole file"
-            addToReview
-            onComment={(body, pending) => writes.comment({ kind: 'file', file: file.id }, body, pending)}
+            addToReview={!brainstorm}
+            onComment={(body, pending) => writes.comment({ kind: 'file', file: file.id }, body, pending && !brainstorm)}
             onCancel={() => setFileBox(false)}
           />
         </div>
@@ -338,8 +571,9 @@ export function IdeaView({ id, links, v, base: wantedBase, file: path, comment: 
     onNote: setNote,
     onCommitted: (committed) => {
       ours.current.add(committed)
-      setNote(`Committed as v${committed}.`)
+      setNote(brainstorm ? 'Turned into an idea: this is version 1.' : `Committed as v${committed}.`)
     },
+    commenting,
     // a version made around the draft overwrote some of it: said here, not as "just came in"
     onOverwritten: (made, name, changes) => {
       ours.current.add(made)
@@ -363,7 +597,7 @@ export function IdeaView({ id, links, v, base: wantedBase, file: path, comment: 
       })
     },
   })
-  const canEdit = idea.you.edit && !older && base === null && !editing
+  const canEdit = idea.you.edit && !older && base === null && !editing && !brainstorm
   useEffect(() => {
     if (onlyInDraft && drafting && !editing) {
       setEditing(true)
@@ -424,13 +658,16 @@ export function IdeaView({ id, links, v, base: wantedBase, file: path, comment: 
         ...viewing.files.map((f): FileTreeFile => {
           const inVersion = pulled.files.find((p) => p.file === f.file)
           // renamed and changed is changed (its tooltip says where it was): a rename alone isn't marked
-          const state = f.made
-            ? 'new'
-            : inVersion && inVersion.content !== f.content
-              ? 'changed'
-              : f.was
-                ? 'renamed'
-                : null
+          // everything in a brainstorm is new: nothing to mark
+          const state = brainstorm
+            ? null
+            : f.made
+              ? 'new'
+              : inVersion && inVersion.content !== f.content
+                ? 'changed'
+                : f.was
+                  ? 'renamed'
+                  : null
           return {
             id: f.file,
             path: f.path,
@@ -488,7 +725,9 @@ export function IdeaView({ id, links, v, base: wantedBase, file: path, comment: 
   const threadActions = {
     canComment: idea.you.view && !older,
     canDecide: idea.you.edit && !older,
-    addToReview: true,
+    // a review is of a version
+    addToReview: !brainstorm,
+    ...(brainstorm ? { acceptLabel: 'Accept' } : {}),
     onReply: writes.reply,
     onDelete: writes.remove,
     onResolve: writes.resolve,
@@ -605,7 +844,7 @@ export function IdeaView({ id, links, v, base: wantedBase, file: path, comment: 
   const draftChanges = draft.data?.changes ?? []
   const drafters = [...new Set(draftChanges.map((c) => people.get(c.by.user)?.name ?? 'someone'))]
   // editors have the draft itself; everyone else, the idea's word for it
-  const uncommitted = canEdit && draft.data ? draftChanges.length > 0 : idea.uncommitted
+  const uncommitted = brainstorm ? false : canEdit && draft.data ? draftChanges.length > 0 : idea.uncommitted
 
   return (
     <>
@@ -720,7 +959,8 @@ export function IdeaView({ id, links, v, base: wantedBase, file: path, comment: 
               : undefined,
         }}
         comments={threads.flatMap((thread) => {
-          const where = place(thread, file)
+          // a brainstorm has no overview: its comments on it as a whole head the column, with the file's
+          const where = brainstorm && thread.anchor?.kind === 'idea' ? { kind: 'file' as const } : place(thread, file)
           return where
             ? [
                 {
@@ -734,13 +974,14 @@ export function IdeaView({ id, links, v, base: wantedBase, file: path, comment: 
         // comments go on the latest version only, and so do decisions on suggestions
         canComment={idea.you.view && !older}
         canDecide={idea.you.edit && !older}
-        addToReview
-        onComment={(selection, body, pending) => {
-          const anchor = anchorOf(selection)
-          if (anchor) {
-            writes.comment(anchor, body, pending)
-          }
-        }}
+        addToReview={!brainstorm}
+        {...(brainstorm ? { acceptLabel: 'Accept' } : {})}
+        brainstorm={
+          brainstorm
+            ? { onComment: idea.you.view ? (body) => writes.comment({ kind: 'idea' }, body, false) : undefined }
+            : undefined
+        }
+        onComment={(selection, body, pending) => commentIn(file, selection, body, pending)}
         suggestionOf={suggestionOf}
         onSuggest={(selection, replacement, body, pending) => suggestIn(file, selection, replacement, body, pending)}
         onAddToDraft={addToDraft}
@@ -814,9 +1055,8 @@ export function IdeaView({ id, links, v, base: wantedBase, file: path, comment: 
           }}
           onComment={(page, selection, body, pending) => {
             const at = views.find((f) => f.view.id === page)?.view
-            const anchor = at ? anchorIn(at, selection) : null
-            if (anchor) {
-              writes.comment(anchor, body, pending)
+            if (at) {
+              commentIn(at, selection, body, pending)
             }
           }}
           onSuggest={(page, selection, replacement, body, pending) => {
@@ -825,7 +1065,9 @@ export function IdeaView({ id, links, v, base: wantedBase, file: path, comment: 
               suggestIn(at, selection, replacement, body, pending)
             }
           }}
-          onFileComment={(page, body, pending) => writes.comment({ kind: 'file', file: page }, body, pending)}
+          onFileComment={(page, body, pending) =>
+            writes.comment({ kind: 'file', file: page }, body, pending && !brainstorm)
+          }
           {...(files.actions ? { onNewFile: () => setNaming({ kind: 'create', folder: '' }) } : {})}
           fileMenu={fileMenu}
           // the draft, for those who can edit the latest version: every sheet at once

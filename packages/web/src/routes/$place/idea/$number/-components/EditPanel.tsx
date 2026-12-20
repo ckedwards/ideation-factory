@@ -76,7 +76,13 @@ export interface EditPanelProps {
   onConfirming?: () => void
   onUndo: (key: string) => void
   onPreview: (on: boolean) => void
-  onCommit: () => void
+  /** Commit; a brainstorm's open comments resolved with `dropComments`. */
+  onCommit: (options?: { dropComments: boolean }) => void
+  /**
+   * A brainstorm (an idea with no version): committing turns it into an idea, as version 1. Whether
+   * anything's been typed in it (the button is off until then), and how many open comments it has.
+   */
+  brainstorm?: { typed: boolean; comments: number } | undefined
   onDiscard: () => void
   /** Back to reading: the draft stays. */
   onClose: () => void
@@ -154,6 +160,82 @@ export function EditActions(props: EditPanelProps) {
   const outdated = changes.filter((c) => c.problem).length
   // anything typed counts at once, before its save is in
   const changed = changes.length > 0 || props.unsaved === true
+  const brainstorm = props.brainstorm
+  const [keep, setKeep] = useState(true)
+  const files = (props.commitFiles ?? []).length > 0 && (
+    <ul className="commit-files" aria-label="Files">
+      {props.commitFiles!.map((row) => (
+        <CommitFile
+          key={`${row.kind}:${row.path}`}
+          row={row}
+          onCompare={
+            props.onCompareFile &&
+            ((file) => {
+              setConfirming(false)
+              props.onCompareFile!(file)
+            })
+          }
+        />
+      ))}
+    </ul>
+  )
+  if (brainstorm) {
+    // no version to compare with, go back to or keep apart from: everything in it is new
+    const typed = brainstorm.typed || props.unsaved === true
+    return (
+      <>
+        <Button
+          variant="primary"
+          disabled={!typed || outdated > 0 || props.committing}
+          title={typed ? undefined : 'Type something first'}
+          onClick={() => {
+            setKeep(true)
+            setConfirming(true)
+            props.onConfirming?.()
+          }}
+        >
+          {props.committing ? 'Turning it into an idea…' : 'Turn into an idea'}
+        </Button>
+        <Dialog
+          open={confirming}
+          title="Turn into an idea"
+          onClose={() => setConfirming(false)}
+          footer={
+            <>
+              <Button variant="ghost" onClick={() => setConfirming(false)}>
+                Cancel
+              </Button>
+              <Button
+                variant="primary"
+                disabled={outdated > 0 || props.committing}
+                onClick={() => {
+                  setConfirming(false)
+                  props.onCommit({ dropComments: brainstorm.comments > 0 && !keep })
+                }}
+              >
+                Turn into an idea
+              </Button>
+            </>
+          }
+        >
+          <Stack gap={3}>
+            <p className="edit-panel-lead">
+              From here it has versions, and it can be sent for review. Its address and the people who can open it stay
+              the same.
+            </p>
+            <StillTyping people={together?.people ?? []} next={1} />
+            {files}
+            {brainstorm.comments > 0 && (
+              <label className="commit-keep">
+                <input type="checkbox" checked={keep} onChange={(event) => setKeep(event.target.checked)} /> Keep its{' '}
+                {brainstorm.comments === 1 ? 'open comment' : `${brainstorm.comments} open comments`}
+              </label>
+            )}
+          </Stack>
+        </Dialog>
+      </>
+    )
+  }
   return (
     <>
       {changes.length > 0 && (
@@ -250,23 +332,7 @@ export function EditActions(props: EditPanelProps) {
             {together ? `, by ${namesOf(together.people)}` : ''}.
           </p>
           <StillTyping people={together?.people ?? []} next={props.version + 1} />
-          {(props.commitFiles ?? []).length > 0 && (
-            <ul className="commit-files" aria-label="Files">
-              {props.commitFiles!.map((row) => (
-                <CommitFile
-                  key={`${row.kind}:${row.path}`}
-                  row={row}
-                  onCompare={
-                    props.onCompareFile &&
-                    ((file) => {
-                      setConfirming(false)
-                      props.onCompareFile!(file)
-                    })
-                  }
-                />
-              ))}
-            </ul>
-          )}
+          {files}
         </Stack>
       </Dialog>
     </>

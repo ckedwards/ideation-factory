@@ -6,7 +6,7 @@ import { markdownTree } from '@ideaf/core'
 import { type CommentInfo, MarkdownView, type Person, type TeamRef } from '@ideaf/ui'
 import { useQueries } from '@tanstack/react-query'
 import { personQuery } from '../../../../../api.ts'
-import { type CommentsCollection, pendingId } from './comments.ts'
+import { type CommentsCollection, type NewThread, pendingId, type WordsInput } from './comments.ts'
 import { actorOf, targetOf, type Thread } from './view.ts'
 
 /** The people named on a page, loaded once each and kept; someone still loading shows by ID. */
@@ -88,6 +88,9 @@ export function commentInfo(
   }
 }
 
+/** A new thread with the words a brainstorm's comment is sent on, if it has them. */
+const withWords = (thread: Thread, words: WordsInput | undefined): NewThread => (words ? { ...thread, words } : thread)
+
 /**
  * Writing comments on the latest version, through its live collection: each
  * write shows at once, and if the server refuses it, it goes away and `onProblem` says why.
@@ -132,12 +135,26 @@ export function commentWrites(
     replies: [],
   })
   return {
-    /** `pending`: part of your review, which only you see until you submit it. */
-    comment: (anchor: Thread['anchor'], body: string, pending = false) =>
-      settle(comments.insert(thread(anchor, body, null, pending))),
+    /**
+     * `pending`: part of your review, which only you see until you submit it. In a brainstorm, words
+     * are sent as `words` (by their block, quoted), and shown at `anchor` meanwhile.
+     */
+    comment: (anchor: Thread['anchor'], body: string, pending = false, words?: WordsInput) =>
+      settle(comments.insert(withWords(thread(anchor, body, null, pending), words))),
     /** A suggestion: `old` is what it replaces (suggestionSource), `replacement` its Markdown. */
-    suggest: (anchor: Thread['anchor'], old: string, replacement: string, body: string, pending = false) =>
-      settle(comments.insert(thread(anchor, body, { old, new: replacement, decision: null, inDraft: false }, pending))),
+    suggest: (
+      anchor: Thread['anchor'],
+      old: string,
+      replacement: string,
+      body: string,
+      pending = false,
+      words?: WordsInput,
+    ) =>
+      settle(
+        comments.insert(
+          withWords(thread(anchor, body, { old, new: replacement, decision: null, inDraft: false }, pending), words),
+        ),
+      ),
     /** Deletes one of your pending comments, with its replies. */
     remove: (id: string) => settle(comments.delete(id)),
     reject: (id: string) =>

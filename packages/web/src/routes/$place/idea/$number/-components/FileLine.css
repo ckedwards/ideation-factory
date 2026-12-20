@@ -28,3 +28,12 @@
   order: 1;
   margin-top: var(--space-2);
 }
+/* the focus view, at the line's right where the page has no toolbar for it (a brainstorm's editor) */
+.file-line-focus {
+  align-self: center;
+  margin-left: auto;
+}
+/* with Focus view, the line takes the width it's in, so the button can sit at its right */
+.file-line:has(.file-line-focus) {
+  display: flex;
+}

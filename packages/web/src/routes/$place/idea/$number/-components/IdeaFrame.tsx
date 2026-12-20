@@ -8,9 +8,14 @@
 // as dialogs over whichever page is shown. A page can put the idea in a mode
 // (IdeaMode: editing its draft): the bar then says so and has the mode's
 // actions where its own were, and the tabs wait until the mode ends.
+//
+// A brainstorm (an idea with no version yet) is one page, always its draft's editor: its bar has a
+// Brainstorm label in place of the status menu and the version, the editor's faces and Turn into an
+// idea beside Sharing and ⋯, and no tabs. Subscribing and reviewing wait for version 1: typing in it
+// makes you one of the people who hear about it.
 import { createContext, type ReactNode, useContext, useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Button, Dialog, Link, RelativeTime, RowMenu, Toast } from '@ideaf/ui'
+import { Button, Dialog, Link, RelativeTime, RowMenu, StatusPill, Toast } from '@ideaf/ui'
 import { useLiveSuspenseQuery } from '@tanstack/react-db'
 import { useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
@@ -58,7 +63,7 @@ export function IdeaMode({ label, actions, people }: { label: ReactNode; actions
   return createPortal(
     <>
       {people}
-      <span className="idea-bar-mode-label">{label}</span>
+      {label && <span className="idea-bar-mode-label">{label}</span>}
       {actions}
     </>,
     mode.slot,
@@ -94,10 +99,11 @@ export function IdeaFrame({ id, links, current, sharing, onSharing, children }: 
   }, [idea.title, where.name])
   const latest = idea.versions.find((v) => v.number === idea.latest)
   const closed = review.status.status === 'closed'
+  const brainstorm = idea.latest === 0
   const address = links.overview.replace(/^\//, '')
 
   return (
-    <div className="idea-frame">
+    <div className={brainstorm ? 'idea-frame is-brainstorm' : 'idea-frame'}>
       <header className="idea-bar">
         <div className="idea-bar-where">
           {where.href ? (
@@ -113,22 +119,33 @@ export function IdeaFrame({ id, links, current, sharing, onSharing, children }: 
           <h1 className="idea-bar-title" title={idea.title}>
             {idea.title}
           </h1>
-          <IdeaStatus {...review} />
-          <span className="idea-bar-version">
-            v{idea.latest}
-            {latest && (
-              <>
-                {' · '}
-                <RelativeTime at={latest.createdAt} />
-              </>
-            )}
-          </span>
+          {brainstorm ? (
+            <StatusPill
+              status={review.status.status}
+              brainstorm
+              {...(review.status.reason ? { reason: review.status.reason } : {})}
+            />
+          ) : (
+            <>
+              <IdeaStatus {...review} />
+              <span className="idea-bar-version">
+                v{idea.latest}
+                {latest && (
+                  <>
+                    {' · '}
+                    <RelativeTime at={latest.createdAt} />
+                  </>
+                )}
+              </span>
+            </>
+          )}
         </div>
         {/* a mode's words and actions, when a page has put the idea in one */}
         <div className="idea-bar-mode" ref={setSlot} />
-        {!moded && (
+        {/* a brainstorm's editor is always open: its faces and Turn into an idea go beside its own */}
+        {(!moded || brainstorm) && (
           <div className="idea-bar-actions">
-            {subscription.data && (
+            {subscription.data && !brainstorm && (
               <SubscribeButton
                 subscribed={subscription.data.subscribed}
                 reason={subscription.data.reason}
@@ -144,7 +161,7 @@ export function IdeaFrame({ id, links, current, sharing, onSharing, children }: 
               />
             )}
             <Button onClick={() => onSharing(true)}>Sharing</Button>
-            <ReviewButton {...review} pending={pending} />
+            {!brainstorm && <ReviewButton {...review} pending={pending} />}
             <RowMenu
               label="This idea"
               groups={[
@@ -170,10 +187,12 @@ export function IdeaFrame({ id, links, current, sharing, onSharing, children }: 
           </div>
         )}
       </header>
-      {/* the tabs wait while a mode is on: leaving is the mode's to do */}
-      <div className={`idea-frame-tabs${moded ? ' is-waiting' : ''}`} inert={moded}>
-        <IdeaTabs current={current} overview={links.overview} files={links.files()} fileCount={pulled.files.length} />
-      </div>
+      {/* the tabs wait while a mode is on: leaving is the mode's to do. A brainstorm is one page */}
+      {!brainstorm && (
+        <div className={`idea-frame-tabs${moded ? ' is-waiting' : ''}`} inert={moded}>
+          <IdeaTabs current={current} overview={links.overview} files={links.files()} fileCount={pulled.files.length} />
+        </div>
+      )}
       <ModeContext.Provider value={{ slot, setActive: setModed }}>
         <div className="idea-frame-page">{children}</div>
       </ModeContext.Provider>
