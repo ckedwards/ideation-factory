@@ -85,7 +85,8 @@ export function settings(): WorktreeSettings {
       RIVET_RUN_ENGINE_PORT: String(enginePort),
       RIVET_RUN_SERVICES: '0',
       IDEAF__PORT: String(serverPort),
-      IDEAF__URL: `http://localhost:${serverPort}`,
+      // its public address: localhost, unless it's served at another (an HTTPS one, such as tailscale serve's)
+      IDEAF__URL: process.env['IDEAF__URL'] ?? `http://localhost:${serverPort}`,
       IDEAF_WEB_DEV_PORT: String(webPort),
       IDEAF__WEB__DEV_URL: `http://localhost:${webPort}`,
     },
