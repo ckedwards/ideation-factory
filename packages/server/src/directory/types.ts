@@ -97,10 +97,21 @@ export interface InboxEvent {
   detail: Record<string, unknown>
 }
 
+/** Someone typed in a brainstorm: it subscribes them, and is in nobody's inbox. */
+export interface JoinedEvent {
+  kind: 'joined'
+  actor: ActorRef
+  at: number
+  detail: Record<string, never>
+}
+
+/** What an idea's actor tells the directory: events for inboxes, and people joining a brainstorm. */
+export type IdeaNotice = InboxEvent | JoinedEvent
+
 /** An idea's events from one write, sent by its actor through the directory's queue. */
 export interface NotifyBatch {
   idea: string
-  events: InboxEvent[]
+  events: IdeaNotice[]
   /**
    * Unique per batch, so one sent twice (a retried send whose first try got
    * through after all) is written once; its events' IDs come from it.
@@ -553,6 +564,8 @@ export interface IdeaFilter {
   status?: string
   /** Open, or closed: closed as accepted or rejected, or in an archived team. */
   state?: 'open' | 'closed'
+  /** Brainstorms (ideas with no version yet, latest 0): only them, or with the rest. Without it they're left out. */
+  brainstorms?: 'only' | 'with'
   cursor?: string
   limit?: number
 }
