@@ -11,7 +11,8 @@
 // into the draft too, as files it makes, renames or deletes; the server fixes
 // links to a moved file. --overwrite-draft makes a version over the draft
 // instead, as a force push: everyone in the draft loses those changes, and is
-// told.
+// told. A brainstorm (an idea with no version yet) has only its draft, so
+// what's synced always goes into it.
 //
 // The images the Markdown refers to go too (images.ts): with a version, those
 // the server lacks uploaded and every one named; into the draft, each new or
@@ -91,10 +92,18 @@ async function run(
     return EXIT.ok
   }
 
-  // the draft has changes: yours go into it, on top of everyone's, unless you're overwriting it
+  if (flags.overwriteDraft && state.version === 0) {
+    throw new CliError(
+      "a brainstorm has only its draft, so there's no version to overwrite it with: sync without --overwrite-draft",
+      EXIT.usage,
+      'usage',
+    )
+  }
+  // the draft has changes, or is all a brainstorm has: yours go into it, on top of everyone's, unless
+  // you're overwriting it
   if (!flags.overwriteDraft) {
     const draft = await ctx.api.getDraft({ idea: id }).catch(() => null)
-    if (draft && draft.changes.length > 0) {
+    if (draft && (draft.changes.length > 0 || draft.version === 0)) {
       return intoDraft(ctx, id, state, files, deleted, images)
     }
   }
@@ -242,7 +251,11 @@ async function intoDraft(
   const n = changes.length
   ctx.say(`Sent ${n} change${n === 1 ? '' : 's'} to the draft, on top of everyone's.`)
   const back = await pullInto(ctx, id)
-  ctx.say('Commit the draft in the web app, or with `ideaf draft commit`.')
+  ctx.say(
+    back.version === 0
+      ? 'Turn it into an idea in the web app, or with `ideaf draft commit`, when it’s ready.'
+      : 'Commit the draft in the web app, or with `ideaf draft commit`.',
+  )
   ctx.result({ idea: id, draft: true, changes, pulled: back.changes })
   return back.exit
 }

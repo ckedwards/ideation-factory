@@ -1,5 +1,7 @@
 // ideaf show --blocks: the structured view an agent reads before building a
 // batch: each file's sections and blocks with their IDs, and the open comments.
+// A brainstorm has no version yet: its blocks are its draft's, which is what
+// a comment on its words names.
 import { CliError, type Context, EXIT } from '../context.ts'
 import { excerpt, truncate } from './output.ts'
 import { markSeen } from './pull.ts'
@@ -14,13 +16,31 @@ export async function show(
   const { id } = await ctx.idea(flags.idea)
   const version = flags.version ? Number(flags.version) : undefined
   const view = await ctx.api.showBlocks({ idea: id, ...(version ? { version } : {}) })
-  ctx.result(view)
-  await markSeen(ctx, id, view.version)
+  const brainstorm = view.version === 0
+  const files = brainstorm
+    ? (await ctx.api.getDraft({ idea: id })).files.map((f) => ({
+        id: f.file,
+        path: f.path,
+        entries: f.units.map((u) => ({ id: u.id, source: u.source, depth: 0 })),
+      }))
+    : view.files.map((f) => ({
+        id: f.id,
+        path: f.path,
+        entries: f.entries.map((e) => ({
+          id: e.id,
+          source: e.source,
+          depth: Math.max(0, e.path.length - (e.kind === 'heading' ? 1 : 0)),
+        })),
+      }))
+  ctx.result(brainstorm ? { ...view, brainstorm: true, draft: files } : view)
+  if (!brainstorm) {
+    await markSeen(ctx, id, view.version)
+  }
   if (ctx.json) {
     return EXIT.ok
   }
 
-  ctx.say(`${id} v${view.version}`)
+  ctx.say(brainstorm ? `${id}, a brainstorm with no version yet: its draft` : `${id} v${view.version}`)
   const onIdea = view.comments.filter((c) => c.anchor?.kind === 'idea')
   if (onIdea.length) {
     ctx.say('\ncomments on the idea:')
@@ -28,11 +48,10 @@ export async function show(
   for (const c of onIdea) {
     ctx.say(`  ${c.id.padEnd(4)} ${excerpt(c.body, 90)}${replies(c.replies.length)}`)
   }
-  for (const file of view.files) {
+  for (const file of files) {
     ctx.say(`\n${file.id}  ${file.path}`)
-    for (const entry of file.entries) {
-      const depth = Math.max(0, entry.path.length - (entry.kind === 'heading' ? 1 : 0))
-      ctx.say(`  ${entry.id.padEnd(5)} ${'  '.repeat(depth)}${truncate(entry.source, 100 - depth * 2)}`)
+    for (const { id: entry, source, depth } of file.entries) {
+      ctx.say(`  ${entry.padEnd(5)} ${'  '.repeat(depth)}${truncate(source, 100 - depth * 2)}`)
     }
     const comments = view.comments.filter((c) => c.anchor && 'file' in c.anchor && c.anchor.file === file.id)
     if (comments.length) {

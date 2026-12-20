@@ -5,7 +5,8 @@
 // pulled or synced), with conflicts left in the file like git. Works on a new
 // machine too: with no local state, it writes the files and starts tracking them.
 // The images the files refer to are written beside them, the version's or the
-// draft's (images.ts); one edited here since it was pulled is kept.
+// draft's (images.ts); one edited here since it was pulled is kept. A
+// brainstorm (no version yet) is always its draft.
 import { contentHash } from '@ideaf/core'
 import { CliError, type Context, EXIT } from '../context.ts'
 import { pullImages } from '../images.ts'
@@ -68,9 +69,12 @@ export async function pullInto(
     files: {},
   }
   const latest = await ctx.api.pull({ idea: id })
-  // the draft, if it has changes and you can edit: what's pulled instead of the version
+  // the draft, if it has changes and you can edit (or it's a brainstorm's, all it has): what's pulled
+  // instead of the version
   const draft = await ctx.api.getDraft({ idea: id }).catch(() => null)
-  const drafting = draft !== null && draft.changes.length > 0 && draft.version === latest.version ? draft : null
+  const brainstorm = latest.version === 0
+  const drafting =
+    draft !== null && (draft.changes.length > 0 || brainstorm) && draft.version === latest.version ? draft : null
   const baseVersions = new Map<number, Map<string, string>>()
   const baseContent = async (version: number, file: string) => {
     if (!baseVersions.has(version)) {
@@ -178,13 +182,15 @@ export async function pullInto(
   changes.push(...pictures.changes)
 
   await writeState(ctx.ws, { ...state, version: latest.version, files, images: pictures.images })
-  await markSeen(ctx, id, latest.version)
+  if (!brainstorm) {
+    await markSeen(ctx, id, latest.version)
+  }
   if (!(await activeIdea(ctx.ws))) {
     await setActiveIdea(ctx.ws, id)
   }
 
   const conflicts = changes.filter((c) => c.change === 'conflict')
-  const what = drafting ? `the draft (on v${latest.version})` : `v${latest.version}`
+  const what = brainstorm ? 'the brainstorm' : drafting ? `the draft (on v${latest.version})` : `v${latest.version}`
   if (changes.length === 0) {
     ctx.say(`Already up to date with ${what}.`)
   } else {
