@@ -234,7 +234,7 @@ export const directoryOperations = {
     mcp: true,
     summary: 'List ideas',
     description:
-      "Ideas you can see, most recently updated first, 25 at a time, optionally in one team, by one owner, asking one person to review it (by name or through a group they're in), in one status, open or closed (an idea in an archived team counts as closed, whatever its status), or whose titles contain a search (`q`, matched as search_ideas matches it; `incomplete` then says it matched more ideas than one search checks, so add a word to narrow it). The filters combine.",
+      "Ideas you can see, most recently updated first, 25 at a time, optionally in one team, by one owner, asking one person to review it (by name or through a group they're in), in one status, open or closed (an idea in an archived team counts as closed, whatever its status), or whose titles contain a search (`q`, matched as search_ideas matches it; `incomplete` then says it matched more ideas than one search checks, so add a word to narrow it). Brainstorms (ideas with no version yet, latest 0) are left out unless `brainstorms` asks for only them or for them with the rest. The filters combine.",
     method: 'GET',
     path: '/ideas',
     kind: 'read',
@@ -248,6 +248,8 @@ export const directoryOperations = {
       reviewerGroup: Ref.optional(),
       status: IdeaStatus.optional(),
       state: z.enum(['open', 'closed']).optional(),
+      /** Brainstorms (latest 0): only them, or with the rest. Without it they're left out. */
+      brainstorms: z.enum(['only', 'with']).optional(),
       cursor: Cursor,
       limit: Limit,
     }),
@@ -267,6 +269,8 @@ export const directoryOperations = {
       owner: Ref.optional(),
       reviewer: Ref.optional(),
       status: IdeaStatus.optional(),
+      /** Brainstorms (latest 0): only them, or with the rest. Without it they're left out. */
+      brainstorms: z.enum(['only', 'with']).optional(),
     }),
     output: z.object({ open: z.number().int(), closed: z.number().int() }),
   }),

@@ -104,7 +104,7 @@ export const operations = {
     mcp: true,
     summary: 'Start an idea',
     description:
-      "Creates an idea from one or more Markdown files, as its first version. Outside a team it's private to you; in a team (ID or handle) it starts with the team's defaults for new ideas, and you need permission to create ideas there. Retrying with the same idempotency key returns the same idea instead of creating another.",
+      "Creates an idea from one or more Markdown files, as its first version. With `brainstorm`, it starts as a brainstorm instead: an idea with no version yet (latest 0) that people write together in its draft, starting from the files given or one empty page. Its team's watchers hear nothing of it until commit_draft makes it version 1, an idea like any other. Outside a team it's private to you; in a team (ID or handle) it starts with the team's defaults for new ideas, and you need permission to create ideas there. Retrying with the same idempotency key returns the same idea instead of creating another.",
     method: 'POST',
     path: '/ideas',
     kind: 'write',
@@ -112,14 +112,18 @@ export const operations = {
       title: z.string().trim().min(1).max(200),
       description: z.string().max(5000).optional(),
       team: Ref.optional(),
-      files: z.array(MarkdownFile).min(1).max(500),
+      /** At least one, unless it's a brainstorm. */
+      files: z.array(MarkdownFile).max(500).optional(),
+      /** No version yet: the files go in its draft, and committing the draft makes version 1. */
+      brainstorm: z.boolean().optional(),
       /** The git branch (and repository) the files come from, so another machine can find it. */
       gitHint: GitHint.optional(),
-      /** Out for review straight away, instead of a draft. */
+      /** Out for review straight away, instead of a draft (not for a brainstorm). */
       status: z.enum(['draft', 'requesting-review']).optional(),
     }),
     output: z.object({
       idea: z.string(),
+      /** 1, or 0 for a brainstorm. */
       version: z.number().int(),
       /** Where it's found: its team's handle (or @ and yours), and its number there (ideaPath). */
       place: z.string(),
@@ -160,7 +164,7 @@ export const operations = {
     name: 'open_idea',
     summary: "Read what an idea's page shows, at once",
     description:
-      "An idea's summary, its files and blocks at a version (the latest unless given), its comments there, its reviews, your subscription and its team: what get_idea, pull, show_blocks, list_comments, list_reviews, get_subscription and get_team give, checking access once instead of once each.",
+      "An idea's summary, its files and blocks at a version (the latest unless given), its comments there, its reviews, your subscription and its team: what get_idea, pull, show_blocks, list_comments, list_reviews, get_subscription and get_team give, checking access once instead of once each. A brainstorm (latest 0) has no files or blocks here, and its comments are placed in its draft (get_draft).",
     method: 'GET',
     path: '/ideas/{idea}/page',
     kind: 'read',
@@ -182,7 +186,7 @@ export const operations = {
     mcp: true,
     summary: 'Show the structured view',
     description:
-      "Each file's sections and blocks with their stable IDs and source text, plus the open comments and what they're attached to. Read this before building an edit batch: commands name their targets by these IDs.",
+      "Each file's sections and blocks with their stable IDs and source text, plus the open comments and what they're attached to. Read this before building an edit batch: commands name their targets by these IDs. A brainstorm (latest 0) has none: its text is in its draft (get_draft).",
     method: 'GET',
     path: '/ideas/{idea}/blocks',
     kind: 'read',
@@ -194,7 +198,7 @@ export const operations = {
     name: 'list_images',
     summary: 'List the images',
     description:
-      "A version's images (the latest by default), or with draft, the draft's: those uploaded into it and the latest version's. Each is the image's path in the idea and an address to show it from, signed for up to an hour, or, for one the Markdown refers to that wasn't uploaded, why. The draft's need edit access.",
+      "A version's images (the latest by default), or with draft, the draft's: those uploaded into it and the latest version's. Each is the image's path in the idea and an address to show it from, signed for up to an hour, or, for one the Markdown refers to that wasn't uploaded, why. The draft's need edit access, or view access in a brainstorm.",
     method: 'GET',
     path: '/ideas/{idea}/images',
     kind: 'read',
@@ -483,7 +487,7 @@ export const operations = {
     mcp: true,
     summary: 'Read the draft',
     description:
-      "The idea's draft: one per idea, shared by everyone with edit access, on its latest version. Its changes in the order they were made, each with why it doesn't apply if it's outdated; the files as they'd be, each block with where it came from; and where each comment would be. Empty until someone edits. Needs edit access.",
+      "The idea's draft: one per idea, shared by everyone with edit access, on its latest version. Its changes in the order they were made, each with why it doesn't apply if it's outdated; the files as they'd be, each block with where it came from; and where each comment would be. Empty until someone edits. Needs edit access, or view access in a brainstorm (version 0), whose draft is all it has: there it's its files, and its comments' places.",
     method: 'GET',
     path: '/ideas/{idea}/draft',
     kind: 'read',
