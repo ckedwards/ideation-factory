@@ -7,30 +7,14 @@
 #   run.sh burst     the same, with LOAD_BOTS bots (50 unless set) commenting and editing
 #   run.sh down      stop it, keeping its data
 #   run.sh wipe      stop it and delete its data and the seed
-#
-# LOAD_RIVETKIT_FIX=1 runs the app on RivetKit with the fix for rivet-dev/rivet#5991 (rivetkit-fix/build.sh).
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
-ROOT=$(cd "$HERE/../.." && pwd)
 DATA=$HERE/.data
 ENV_FILE=$DATA/load.env
 export LOAD_USER="$(id -u):$(id -g)"
 
-# LOAD_RIVETKIT_FIX=1: the app on RivetKit's native module with the fix for rivet-dev/rivet#5991 (rivetkit-fix/)
-FIX=()
-if [ "${LOAD_RIVETKIT_FIX:-0}" = 1 ]; then
-  if [ ! -f "$DATA/rivetkit-napi-fixed.node" ]; then
-    echo "build it first: packages/load/rivetkit-fix/build.sh" >&2
-    exit 1
-  fi
-  FIX=(-f "$HERE/rivetkit-fix/compose.yaml")
-  export LOAD_RIVETKIT_MODULE="$DATA/rivetkit-napi-fixed.node"
-  export LOAD_RIVETKIT_VERSION
-  LOAD_RIVETKIT_VERSION=$(grep -oE '"rivetkit": "[^"]+"' "$ROOT/packages/server/package.json" | grep -oE '[0-9][^"]*')
-fi
-
 dc() {
-  COMPOSE_FILE= docker compose -p ideaf-load -f "$HERE/compose.yaml" "${FIX[@]}" --env-file "$ENV_FILE" "$@"
+  COMPOSE_FILE= docker compose -p ideaf-load -f "$HERE/compose.yaml" --env-file "$ENV_FILE" "$@"
 }
 
 settings() {
@@ -69,7 +53,6 @@ load() {
   shift
   local stamp
   stamp=$(date +%Y%m%d-%H%M%S)
-  [ "${LOAD_RIVETKIT_FIX:-0}" = 1 ] && name="$name-fixed"
   local out="$DATA/results/$name-$stamp"
   local since
   since=$(date -u +%Y-%m-%dT%H:%M:%SZ)

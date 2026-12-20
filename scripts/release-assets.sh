@@ -12,10 +12,6 @@
 #                                         pick among several matches: mise use -g github:ckedwards/ideation-factory
 #   ideaf-server-linux-x64.tar.gz         the app with Bun, and deploy/vm/resources as ideaf/vm
 #   rivet-engine-linux-x64.tar.gz         the engine
-#   rivetkit-fix-linux-x64.tar.gz         RivetKit's native module with the fix for rivet-dev/rivet#5991,
-#                                         for install.sh --rivetkit-fix: only when
-#                                         <images>/rivetkit-napi-fixed has one for the RivetKit the app
-#                                         pins (the RivetKit fix workflow)
 #   SHA256SUMS
 set -euo pipefail
 VERSION=${1:?the release, like v0.1.1}
@@ -53,19 +49,6 @@ for platform in linux-x64 linux-arm64 darwin-x64 darwin-arm64; do
   tar -C "$out" -czf "$DIST/ideaf-$platform.tar.gz" ideaf
   assets+=("ideaf-$platform.tar.gz")
 done
-
-# the RivetKit the app pins: the native module install.sh --rivetkit-fix replaces is for it
-rivetkit=$(grep -oE '"rivetkit": "[^"]+"' packages/server/package.json | grep -oE '[0-9][^"]*')
-module="$IMAGES/rivetkit-napi-fixed:$rivetkit"
-if docker pull -q "$module" >/dev/null 2>&1; then
-  mkdir -p "$DIST/rivetkit-fix"
-  take "$module" /rivetkit-napi.linux-x64-gnu.node "$DIST/rivetkit-fix/rivetkit-napi.linux-x64-gnu.node"
-  echo "$rivetkit" > "$DIST/rivetkit-fix/RIVETKIT_VERSION"
-  tar -C "$DIST" -czf "$DIST/rivetkit-fix-linux-x64.tar.gz" rivetkit-fix
-  assets+=(rivetkit-fix-linux-x64.tar.gz)
-else
-  echo "::warning::No $module: this release has no --rivetkit-fix (run the RivetKit fix workflow for $rivetkit first)"
-fi
 
 (cd "$DIST" && sha256sum "${assets[@]}" > SHA256SUMS)
 for asset in "${assets[@]}" SHA256SUMS; do
