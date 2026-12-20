@@ -23,7 +23,7 @@ import {
   type Together,
 } from './EditPanel.tsx'
 import { IdeaMode } from './IdeaFrame.tsx'
-import { DraftEditor } from './DraftEditor.tsx'
+import { type DraftCommenting, DraftEditor } from './DraftEditor.tsx'
 import { DeletedFile } from './DeletedFile.tsx'
 import { blockRange, headingOffset, toSource } from './anchors.ts'
 import { usePeople } from './shared.tsx'
@@ -56,6 +56,8 @@ export interface UseEditingArgs {
   me: string
   /** The idea's owner, who can delete any earlier draft. */
   owner?: string
+  /** Starting comments from the editor (a brainstorm's page, which is always the editor). */
+  commenting?: DraftCommenting | undefined
   /** Show a file of the draft that isn't shown (going to someone in it). */
   onShowFile?: (file: string) => void
   onNote: (message: string) => void
@@ -332,7 +334,7 @@ export function useEditing(args: UseEditingArgs): Editing | null {
     return true
   }
 
-  const commit = async () => {
+  const commit = async (options?: { dropComments: boolean }) => {
     setCommitting(true)
     try {
       if (!(await saved())) {
@@ -340,11 +342,15 @@ export function useEditing(args: UseEditingArgs): Editing | null {
       }
       // what was typed may change nothing in the file (an empty line has no Markdown)
       const now = queryClient.getQueryData(draftQuery(idea).queryKey)
-      if (now && now.changes.length === 0) {
+      if (now && now.version === 0 && !typedIn(now)) {
+        args.onNote('Nothing to turn into an idea yet: its pages are empty.')
+        return
+      }
+      if (now && now.version > 0 && now.changes.length === 0) {
         args.onNote('Nothing to commit: the file reads as it did.')
         return
       }
-      const done = await api.commitDraft({ idea })
+      const done = await api.commitDraft({ idea, ...(options?.dropComments ? { dropComments: true } : {}) })
       args.onCommitted(done.version)
       // the editor stays open: what's typed from now on is the next version's
       setPreviewing(false)
@@ -539,7 +545,16 @@ export function useEditing(args: UseEditingArgs): Editing | null {
           setPreviewing(on)
         }
       }),
-    onCommit: () => void commit(),
+    onCommit: (options) => void commit(options),
+    // a brainstorm: committing turns it into an idea, and its comments go with it unless they're dropped
+    ...(draft.version === 0
+      ? {
+          brainstorm: {
+            typed: typedIn(draft),
+            comments: args.threads.filter((t) => !t.resolved && !t.pending && !t.id.startsWith('pending-')).length,
+          },
+        }
+      : {}),
     onDiscard: () =>
       void api
         .discardDraft({ idea })
@@ -554,7 +569,8 @@ export function useEditing(args: UseEditingArgs): Editing | null {
         .finally(() => void reread()),
     onClose: () => void close(),
   }
-  const label = `Editing the draft, on v${draft.version}`
+  // a brainstorm's bar has its label already, and its page is always the editor
+  const label = draft.version === 0 ? '' : `Editing the draft, on v${draft.version}`
   const band = shownEarlier && (
     <EarlierDraftBand
       draft={shownEarlier}
@@ -595,6 +611,7 @@ export function useEditing(args: UseEditingArgs): Editing | null {
             marks={placed.marks}
             view={view}
             images={draftImages.data}
+            commenting={args.commenting}
             {...(args.lead ? { lead: args.lead } : {})}
           />
         ) : (
@@ -621,6 +638,7 @@ export function useEditing(args: UseEditingArgs): Editing | null {
           flush={flushFor(id)}
           onUnsaved={unsavedIn(id)}
           images={draftImages.data}
+          commenting={args.commenting}
           bare
         />
       ) : null,
@@ -670,6 +688,9 @@ export function useEditing(args: UseEditingArgs): Editing | null {
     ),
   }
 }
+
+/** Whether anything's been typed in a draft's pages: a brainstorm can't become an idea with none. */
+const typedIn = (draft: Draft) => draft.files.some((f) => f.content.trim() !== '')
 
 /**
  * Where each comment on the file is in the draft, as the page places them, and its marks for the

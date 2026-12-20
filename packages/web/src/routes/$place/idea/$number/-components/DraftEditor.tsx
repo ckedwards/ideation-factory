@@ -30,8 +30,8 @@ import {
 } from 'react'
 import { ApiError } from '@ideaf/api'
 import { type DraftChange, draftChanges, type EditorBlock, type Idea } from '@ideaf/core'
-import { Button } from '@ideaf/ui'
-import { MarkdownEditor, type MarkdownEditorHandle, type PageMark } from '@ideaf/ui/editor'
+import { Button, SelectionMenu } from '@ideaf/ui'
+import { editorLocator, MarkdownEditor, type MarkdownEditorHandle, type PageMark, type WordsAt } from '@ideaf/ui/editor'
 import type { LiveDoc, LiveStatus } from '@ideaf/ui/editor/live'
 import { useBlocker } from '@tanstack/react-router'
 import { api } from '../../../../../api.ts'
@@ -83,7 +83,27 @@ export interface DraftEditorProps {
   bare?: boolean
   /** The draft's images (uploaded into it, then the latest version's): drawn as the page draws them. */
   images?: IdeaImages | undefined
+  /** Starting comments from the page (a brainstorm's, which has no version to read them on): how. */
+  commenting?: DraftCommenting | undefined
 }
+
+/**
+ * Comments started in the editor: on words selected (the menu by them) or a whole table or diagram
+ * (the button beside it), named by their block, as they are while people type.
+ */
+export interface DraftCommenting {
+  onWords: (file: string, words: WordsAt, body: string) => void
+  /** What a suggestion on the words replaces (whole formatting), or null where there can't be one. */
+  suggestionOf: (file: string, words: WordsAt) => string | null
+  onSuggest: (file: string, words: WordsAt, replacement: string, body: string) => void
+  onWhole: (file: string, block: string, body: string) => void
+}
+
+/** The page's words as the menu takes them: the block and where in it, in the selection. */
+const wordsOf = (selection: { quote: string; block?: { id: string; from: number; to: number } }): WordsAt | null =>
+  selection.block
+    ? { block: selection.block.id, from: selection.block.from, to: selection.block.to, quote: selection.quote }
+    : null
 
 export function DraftEditor(props: DraftEditorProps) {
   const file = props.draft.files.find((f) => f.file === props.file) ?? props.draft.files[0]!
@@ -136,6 +156,9 @@ export function DraftEditor(props: DraftEditorProps) {
   const [text, setText] = useState(file.content)
   const [status, setStatus] = useState<Status>('saved')
   const editor = useRef<MarkdownEditorHandle>(null)
+  // the page, for the menu by a selection and the button beside a table: where they are, by block
+  const page = useRef<HTMLDivElement>(null)
+  const locator = useMemo(() => editorLocator(editor), [])
   // the text as last saved or opened: past it, something's unsaved (the Markdown side)
   const agreed = useRef(file.content)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -495,8 +518,10 @@ export function DraftEditor(props: DraftEditorProps) {
     )
   }
 
+  const commenting = props.commenting
   return (
     <div
+      ref={page}
       className="draft-editor"
       onBlur={(event) => {
         // focus leaving the page (not into its own menus, drawn elsewhere, which keep it): the Markdown
@@ -548,6 +573,34 @@ export function DraftEditor(props: DraftEditorProps) {
         onTheirs={settle}
         onClose={() => setReviewing(false)}
       />
+      {commenting && (
+        <SelectionMenu
+          documentRef={page}
+          locator={locator}
+          enabled={!markdownSide && !closed}
+          onComment={(selection, body) => {
+            const words = wordsOf(selection)
+            if (words) {
+              commenting.onWords(file.file, words, body)
+            }
+          }}
+          suggestionOf={(selection) => {
+            const words = wordsOf(selection)
+            return words ? commenting.suggestionOf(file.file, words) : null
+          }}
+          onSuggest={(selection, replacement, body) => {
+            const words = wordsOf(selection)
+            if (words) {
+              commenting.onSuggest(file.file, words, replacement, body)
+            }
+          }}
+          onBlockComment={(block, body) => {
+            if (block.id) {
+              commenting.onWhole(file.file, block.id, body)
+            }
+          }}
+        />
+      )}
     </div>
   )
 }

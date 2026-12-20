@@ -36,6 +36,8 @@ import {
   Toc,
 } from '@ideaf/ui'
 import { VersionList, type VersionListProps } from './VersionList.tsx'
+import { CommentBox } from './CommentBox.tsx'
+import { EarlierDraftItems } from './EarlierDrafts.tsx'
 import type { Placement } from './view.ts'
 import type { Editing } from './editing.tsx'
 import { type PageComment, type ThreadActions, ThreadCard } from './ThreadCard.tsx'
@@ -76,6 +78,12 @@ export interface IdeaPageProps extends ThreadActions {
   onBlockComment?: (start: number, body: string, pending: boolean) => void
   /** Editing: the editor in place of the file, its comments where the draft has them, and its changes. */
   editing?: Pick<Editing, 'document' | 'draft' | 'places'> | null
+  /**
+   * A brainstorm (no version yet): its second tab is the draft's earlier drafts, in place of Versions,
+   * and the comments start with a box for one on the brainstorm as a whole (`onComment`, for whoever
+   * can comment). A suggestion accepted changes its text at once.
+   */
+  brainstorm?: { onComment?: ((body: string) => void) | undefined } | undefined
 }
 
 type Pane = 'comments' | 'versions'
@@ -178,6 +186,8 @@ export function IdeaPage(props: IdeaPageProps) {
   }
   // while editing, each where the draft has it
   const editing = props.editing
+  // a brainstorm's earlier drafts, while its editor's open
+  const earlier = props.brainstorm ? (editing?.draft.earlier ?? null) : null
   const all = editing
     ? props.comments.map((c) => {
         const place = editing.places.get(c.info.id)
@@ -283,8 +293,14 @@ export function IdeaPage(props: IdeaPageProps) {
   // in this version
   const sectionOf = (offset: number) => sections.findLast((heading) => heading.offset <= offset)
   const groups: { key: string; title: string; comments: PageComment[] }[] = []
-  if (onFile.length > 0) {
-    groups.push({ key: 'file', title: 'On the whole file', comments: onFile })
+  // a brainstorm's on it as a whole sit with the file's (it has no overview for them): grouped apart
+  const onIdea = onFile.filter((c) => c.info.target.kind === 'idea')
+  const onWholeFile = onFile.filter((c) => c.info.target.kind !== 'idea')
+  if (onIdea.length > 0) {
+    groups.push({ key: 'idea', title: 'On the brainstorm', comments: onIdea })
+  }
+  if (onWholeFile.length > 0) {
+    groups.push({ key: 'file', title: 'On the whole file', comments: onWholeFile })
   }
   for (const c of [...inText].sort((a, b) => at(a.place) - at(b.place))) {
     const section = sectionOf(at(c.place))
@@ -295,7 +311,11 @@ export function IdeaPage(props: IdeaPageProps) {
     groups.at(-1)!.comments.push(c)
   }
   if (outdated.length > 0) {
-    groups.push({ key: 'outdated', title: 'Not in this version', comments: outdated })
+    groups.push({
+      key: 'outdated',
+      title: props.brainstorm ? 'No longer in the text' : 'Not in this version',
+      comments: outdated,
+    })
   }
   // a comment chosen in the list: open, and its text in view
   const jumpTo = (id: string) => {
@@ -359,12 +379,20 @@ export function IdeaPage(props: IdeaPageProps) {
     )
   ) : (
     <Stack gap={4}>
+      {props.brainstorm?.onComment && (
+        <CommentBox
+          label="Comment on the brainstorm"
+          folded
+          addToReview={false}
+          onComment={props.brainstorm.onComment}
+        />
+      )}
       {acceptable.length > 1 && props.onAddToDraft && (
         <div className="idea-suggestions">
           <span>{acceptable.length} suggested edits</span>
           <span className="idea-suggestions-buttons">
             <Button size="sm" variant="primary" onClick={() => props.onAddToDraft?.(acceptable)}>
-              Add all to draft
+              {props.brainstorm ? 'Accept all' : 'Add all to draft'}
             </Button>
           </span>
         </div>
@@ -427,7 +455,8 @@ export function IdeaPage(props: IdeaPageProps) {
         <>
           {outdated.length > 0 && (
             <p className="idea-panel-note idea-outdated-note">
-              {outdated.length === 1 ? '1 comment' : `${outdated.length} comments`} not in this version ·{' '}
+              {outdated.length === 1 ? '1 comment' : `${outdated.length} comments`}{' '}
+              {props.brainstorm ? 'no longer in the text' : 'not in this version'} ·{' '}
               <Button variant="link" size="sm" onClick={() => chooseView('list')}>
                 Show in the list
               </Button>
@@ -596,13 +625,28 @@ export function IdeaPage(props: IdeaPageProps) {
             label="Panel"
             tabs={[
               { id: 'comments', label: 'Comments', count: open.length },
-              { id: 'versions', label: 'Versions' },
+              // a brainstorm has no versions: its draft's earlier drafts, for whoever's editing it
+              ...(!props.brainstorm
+                ? [{ id: 'versions' as const, label: 'Versions' }]
+                : earlier
+                  ? [{ id: 'versions' as const, label: 'Earlier drafts' }]
+                  : []),
             ]}
-            value={pane}
+            value={props.brainstorm && !earlier ? 'comments' : pane}
             onChange={setPane}
           >
-            {pane === 'comments' ? (
+            {pane === 'comments' || (props.brainstorm && !earlier) ? (
               comments
+            ) : props.brainstorm && earlier ? (
+              earlier.drafts.length > 0 ? (
+                <ol className="version-list" aria-label="Earlier drafts">
+                  <EarlierDraftItems {...earlier} />
+                </ol>
+              ) : (
+                <p className="idea-panel-note">
+                  No earlier drafts yet: one is kept when people stop typing for a while.
+                </p>
+              )
             ) : (
               <VersionList {...props.versions} {...(props.editing ? { draft: props.editing.draft } : {})} />
             )}
@@ -684,7 +728,9 @@ function tickLabel(c: PageComment): string {
         ? `on § ${target.title}`
         : target.kind === 'block'
           ? `on a ${target.label.toLowerCase()}`
-          : 'on the whole file'
+          : target.kind === 'idea'
+            ? 'on the brainstorm'
+            : 'on the whole file'
   return `${actorName(c.info.author)} ${on}`
 }
 

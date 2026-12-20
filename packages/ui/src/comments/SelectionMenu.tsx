@@ -27,6 +27,19 @@ export interface SelectionMenuProps {
   // a comment on a whole block, from the button beside it: where it starts and ends in the source, and
   // what kind it is (a heading's button comments on its section)
   onBlockComment?: (block: BlockTarget, body: string, pending: boolean) => void
+  // where selections and blocks are, in place of the rendered document's source offsets: an editor's
+  locator?: SelectionLocator | undefined
+}
+
+/**
+ * Where a selection and a block are in a document that isn't a rendered MarkdownView (an editor, whose
+ * text has no source offsets while it's typed in): by block ID. The arrow keys don't move by block in it.
+ */
+export interface SelectionLocator {
+  /** A selection's words, or null where there's nothing a comment can be on. */
+  selection: (root: HTMLElement, range: Range) => TextSelection | null
+  /** The block an element is in that the button beside it comments on, and what the form opens on. */
+  block: (element: Element) => { element: HTMLElement; selection: TextSelection; block: BlockTarget } | null
 }
 
 /** A block a comment can be on, from the button beside it. */
@@ -35,6 +48,8 @@ export interface BlockTarget {
   end: number
   // what kind of block, as the form names it: "table", "list item"
   label: string
+  // in an editor (SelectionLocator): its ID
+  id?: string
 }
 
 type Mode = 'menu' | 'comment' | 'suggest' | 'section' | 'block'
@@ -68,6 +83,7 @@ export function SelectionMenu({
   onSuggest,
   onSectionComment,
   onBlockComment,
+  locator,
 }: SelectionMenuProps) {
   const [pending, setPending] = useState<Pending | null>(null)
   const [mode, setMode] = useState<Mode>('menu')
@@ -101,7 +117,7 @@ export function SelectionMenu({
       if (!root.contains(range.commonAncestorContainer)) {
         return
       }
-      const found = selectionInSource(root, range)
+      const found = locator ? locator.selection(root, range) : selectionInSource(root, range)
       if (!found) {
         return
       }
@@ -129,7 +145,7 @@ export function SelectionMenu({
       document.removeEventListener('pointerup', pointerUp)
       document.removeEventListener('keyup', keyUp)
     }
-  }, [enabled, documentRef, source, suggestionOf])
+  }, [enabled, documentRef, source, suggestionOf, locator])
 
   // while a form is open, the text it's on stays marked: the browser's own
   // selection goes as soon as the form takes focus (a highlight, not a change
@@ -177,8 +193,9 @@ export function SelectionMenu({
         documentRef={documentRef}
         sections={onSectionComment !== undefined}
         blocks={onBlockComment !== undefined}
+        locator={locator}
         onOpen={(element, keyboard) => {
-          const opened = blockSelection(element)
+          const opened = locator ? locator.block(element) : blockSelection(element)
           if (!opened) {
             return
           }
@@ -482,11 +499,13 @@ function BlockButton({
   documentRef,
   sections,
   blocks,
+  locator,
   onOpen,
 }: {
   documentRef: RefObject<HTMLElement | null>
   sections: boolean
   blocks: boolean
+  locator: SelectionLocator | undefined
   onOpen: (element: HTMLElement, keyboard: boolean) => void
 }) {
   const [target, setTarget] = useState<HTMLElement | null>(null)
@@ -498,7 +517,9 @@ function BlockButton({
       return
     }
     const move = (event: PointerEvent) => {
-      const block = blockOf(root, event.target as Element)
+      const block = locator
+        ? (locator.block(event.target as Element)?.element ?? null)
+        : blockOf(root, event.target as Element)
       const heading = block !== null && /^H[1-6]$/.test(block.tagName)
       if (block && (heading ? sections : blocks)) {
         window.clearTimeout(hide.current)
@@ -515,13 +536,14 @@ function BlockButton({
       root.removeEventListener('pointermove', move)
       root.removeEventListener('pointerleave', leave)
     }
-  }, [documentRef, sections, blocks])
+  }, [documentRef, sections, blocks, locator])
   // the keys, read by the listeners without adding them again
   const opens = useRef(onOpen)
   opens.current = onOpen
   useEffect(() => {
     const root = documentRef.current
-    if (!root) {
+    // an editor's arrow keys move its caret
+    if (!root || locator) {
       return
     }
     const usable = (block: HTMLElement) => (/^H[1-6]$/.test(block.tagName) ? sections : blocks)
@@ -603,7 +625,7 @@ function BlockButton({
       root.removeEventListener('focusin', focusIn)
       root.removeEventListener('focusout', focusOut)
     }
-  }, [documentRef, sections, blocks])
+  }, [documentRef, sections, blocks, locator])
   useLayoutEffect(() => {
     if (!target) {
       setAt(null)
@@ -625,7 +647,8 @@ function BlockButton({
     return null
   }
   const heading = /^H[1-6]$/.test(target.tagName)
-  const label = heading ? 'Comment on this section' : `Comment on this ${labelOf(target)}`
+  const kind = locator ? (locator.block(target)?.block.label ?? 'block') : labelOf(target)
+  const label = heading ? 'Comment on this section' : `Comment on this ${kind}`
   return createPortal(
     <button
       type="button"

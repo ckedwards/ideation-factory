@@ -27,6 +27,8 @@ export interface ThreadActions {
   onResolve?: (comment: string, resolved: boolean) => void
   /** Accepts suggestions into the idea's draft: committing it makes the version. */
   onAddToDraft?: (suggestions: string[]) => void
+  /** What accepting one says (CommentCard): a brainstorm's change its text at once. */
+  acceptLabel?: string
   onReject?: (suggestion: string) => void
   /** An outdated comment's "View in v3". */
   onViewInVersion?: (version: number) => void
@@ -83,6 +85,7 @@ export function ThreadCard({
         ) : undefined
       }
       onAddToDraft={actions.onAddToDraft ? () => actions.onAddToDraft?.([comment.info.id]) : undefined}
+      acceptLabel={actions.acceptLabel}
       onReject={actions.onReject ? () => actions.onReject?.(comment.info.id) : undefined}
       onViewInVersion={actions.onViewInVersion}
     />

@@ -170,3 +170,10 @@ button.commit-file:hover {
 .edit-changes.is-outdated {
   color: var(--del-ink);
 }
+
+/* turning a brainstorm into an idea: keeping its comments, or not */
+.commit-keep {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}

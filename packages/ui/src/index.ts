@@ -118,7 +118,12 @@ export { CommentGutter, type CommentGutterProps } from './comments/CommentGutter
 export { layoutNotes, type GutterNote } from './comments/gutter.ts'
 export { markSelector } from './comments/marks.ts'
 export { CommentTicks, type CommentTicksProps } from './comments/CommentTicks.tsx'
-export { type BlockTarget, SelectionMenu, type SelectionMenuProps } from './comments/SelectionMenu.tsx'
+export {
+  type BlockTarget,
+  SelectionMenu,
+  type SelectionLocator,
+  type SelectionMenuProps,
+} from './comments/SelectionMenu.tsx'
 export { selectionInSource, type TextSelection } from './comments/selection.ts'
 
 export { Row, Stack, type RowProps, type Space, type StackProps } from './layout/Stack.tsx'

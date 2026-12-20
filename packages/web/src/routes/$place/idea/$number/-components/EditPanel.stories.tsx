@@ -278,3 +278,64 @@ export const FileChanges: Story = {
     await expect(args.onUndo).toHaveBeenCalledWith('r-f3')
   },
 }
+
+// A brainstorm (no version yet): its only action is Turn into an idea, off until something's typed in it
+export const BrainstormEmpty: Story = {
+  args: { version: 0, changes: [], outcomes: [], brainstorm: { typed: false, comments: 0 } },
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement)
+    await expect(page.getByRole('button', { name: 'Turn into an idea' })).toBeDisabled()
+    // nothing of a draft on a version: no count, Preview, Discard or Close editor
+    for (const name of [/changes?$/, 'Preview', 'Discard', 'Close editor']) {
+      await expect(page.queryByRole('button', { name })).toBeNull()
+    }
+  },
+}
+
+// Turn into an idea asks first, with the files that become version 1, who's still typing, and its open
+// comments kept unless the box is unchecked
+export const BrainstormTurnedIntoAnIdea: Story = {
+  args: {
+    version: 0,
+    changes,
+    outcomes: [],
+    brainstorm: { typed: true, comments: 3 },
+    together,
+    commitFiles: [row({ path: 'plan.md', name: 'plan.md', file: 'f1', state: 'new', note: 'New' })],
+  },
+  play: async ({ args, canvasElement, userEvent }) => {
+    const page = within(canvasElement)
+    const body = within(canvasElement.ownerDocument.body)
+    await userEvent.click(page.getByRole('button', { name: 'Turn into an idea' }))
+    const dialog = within(await body.findByRole('dialog', { name: 'Turn into an idea' }))
+    await expect(
+      dialog.getByText(
+        'From here it has versions, and it can be sent for review. Its address and the people who can open it stay the same.',
+      ),
+    ).toBeVisible()
+    await expect(dialog.getByRole('alert')).toHaveTextContent('Priya Natarajan is still typing in “Why”')
+    await expect(dialog.getByRole('alert')).toHaveTextContent('isn’t in v1')
+    await expect(dialog.getByText('plan.md')).toBeVisible()
+    const keep = dialog.getByRole('checkbox', { name: 'Keep its 3 open comments' })
+    await expect(keep).toBeChecked()
+    await userEvent.click(dialog.getByRole('button', { name: 'Turn into an idea' }))
+    await expect(args.onCommit).toHaveBeenCalledWith({ dropComments: false })
+    // again, its comments dropped
+    await userEvent.click(page.getByRole('button', { name: 'Turn into an idea' }))
+    const again = within(await body.findByRole('dialog', { name: 'Turn into an idea' }))
+    await userEvent.click(again.getByRole('checkbox', { name: 'Keep its 3 open comments' }))
+    await userEvent.click(again.getByRole('button', { name: 'Turn into an idea' }))
+    await expect(args.onCommit).toHaveBeenLastCalledWith({ dropComments: true })
+  },
+}
+
+// A brainstorm with no open comments: nothing to keep or drop, so no box
+export const BrainstormNoComments: Story = {
+  args: { version: 0, changes, outcomes: [], brainstorm: { typed: true, comments: 0 } },
+  play: async ({ canvasElement, userEvent }) => {
+    const body = within(canvasElement.ownerDocument.body)
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Turn into an idea' }))
+    const dialog = within(await body.findByRole('dialog', { name: 'Turn into an idea' }))
+    await expect(dialog.queryByRole('checkbox')).toBeNull()
+  },
+}

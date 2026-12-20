@@ -15,6 +15,7 @@ import { IdeaFrame } from './-components/IdeaFrame.tsx'
 import { ideaLinks } from './-components/links.ts'
 import { commentsOf } from './-components/live.ts'
 import {
+  draftQuery,
   filesQuery,
   ideaQuery,
   ideaRefQuery,
@@ -60,6 +61,8 @@ export const Route = createFileRoute('/$place/idea/$number')({
       queryClient.query({ ...filesQuery(idea, summary.latest), staleTime: 'static' }),
       queryClient.query({ ...reviewsQuery(idea), staleTime: 5_000 }),
       queryClient.prefetchQuery(subscriptionQuery(idea)),
+      // a brainstorm (no version yet) is its draft
+      summary.latest === 0 ? queryClient.prefetchQuery(draftQuery(idea)) : null,
     ])
   },
   component: Idea,

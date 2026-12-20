@@ -619,3 +619,131 @@ export const Compare: Story = {
     await expect(page.getByText('compared against')).toBeVisible()
   },
 }
+
+// A brainstorm's comments: one on it as a whole, one whose words were partly typed over (it stays on
+// what's left of them), one whose words were all rewritten (outdated, listed), and a suggested edit
+const brainstormComments: PageComment[] = [
+  {
+    info: comment('b1', 'Let’s decide by Friday.', { kind: 'idea' }),
+    place: { kind: 'file' },
+  },
+  {
+    info: comment('b2', 'Which basements?', { kind: 'text', quote: 'basements and plant' }),
+    place: { kind: 'text', ...at('basements') },
+  },
+  {
+    info: comment('b3', 'Too vague.', { kind: 'text', quote: 'when it can' }, { outdated: true }),
+    place: { kind: 'outdated' },
+  },
+  {
+    info: comment(
+      'b4',
+      'Shorter.',
+      { kind: 'text', quote: 'one team at a time' },
+      { suggestion: { replacement: 'team by team', state: 'open' } },
+    ),
+    place: { kind: 'text', ...at('one team at a time') },
+  },
+]
+const noVersions: VersionListProps = { ...versions, versions: [], viewing: 0, latest: 0 }
+
+// A brainstorm, as someone with view access reads it: no Versions (there are none) and no earlier
+// drafts, its comments beside the text, the outdated one counted, and a box at the top for a comment
+// on the brainstorm as a whole. Nothing goes in a review before version 1
+export const BrainstormAsAViewer: Story = {
+  args: {
+    versions: noVersions,
+    comments: brainstormComments,
+    addToReview: false,
+    acceptLabel: 'Accept',
+    brainstorm: { onComment: fn() },
+  },
+  play: async ({ args, canvasElement, userEvent }) => {
+    const page = within(canvasElement)
+    await expect(page.queryByRole('tab', { name: 'Versions' })).toBeNull()
+    await expect(page.queryByRole('tab', { name: 'Earlier drafts' })).toBeNull()
+    await expect(page.getByText('Let’s decide by Friday.')).toBeVisible()
+    await expect(canvasElement.querySelector('mark[data-comment-id="b2"]')).toHaveTextContent('basements')
+    await expect(page.getByText(/1 comment no longer in the text/)).toBeVisible()
+    // someone who can only read can't decide on a suggestion
+    await expect(page.queryByRole('button', { name: 'Accept' })).toBeNull()
+    await userEvent.click(page.getByRole('button', { name: 'Comment on the brainstorm' }))
+    await userEvent.keyboard('Who’s coming?')
+    await expect(page.queryByRole('button', { name: 'Add to your review' })).toBeNull()
+    await userEvent.click(page.getByRole('button', { name: 'Comment' }))
+    await expect(args.brainstorm!.onComment).toHaveBeenCalledWith('Who’s coming?', false)
+  },
+}
+
+// Someone who can edit a brainstorm: a suggested edit is accepted there and then, as there's no
+// version to wait for, and the second tab is the draft's earlier drafts (the editor, a stand-in here,
+// is the page)
+export const BrainstormEditing: Story = {
+  args: {
+    versions: noVersions,
+    comments: brainstormComments,
+    addToReview: false,
+    acceptLabel: 'Accept',
+    canDecide: true,
+    onAddToDraft: fn(),
+    onReject: fn(),
+    brainstorm: { onComment: fn() },
+    editing: {
+      document: () => <textarea aria-label="Editing plan.md" defaultValue={source} rows={12} />,
+      places: new Map(),
+      draft: {
+        on: 0,
+        changes: 4,
+        by: ['Maya Chen'],
+        open: true,
+        earlier: {
+          drafts: [
+            {
+              point: 2,
+              at: NOW - 20 * 60_000,
+              reason: null,
+              who: ['Maya Chen', 'Riley Park'],
+              changes: 3,
+              first: 'Added “Queue changes on the device.”',
+              more: 2,
+              undone: 0,
+              on: null,
+              kept: true,
+              canDelete: true,
+            },
+          ],
+          opened: null,
+          onOpen: fn(),
+          onRestore: fn(),
+          onDelete: fn(),
+        },
+      },
+    },
+  },
+  play: async ({ args, canvasElement, userEvent }) => {
+    const page = within(canvasElement)
+    await expect(page.getByRole('textbox', { name: 'Editing plan.md' })).toBeVisible()
+    // the stand-in draws no marks to sit beside: the list has every card
+    await userEvent.click(page.getByRole('radio', { name: 'List' }))
+    await userEvent.click(await page.findByRole('button', { name: 'Accept' }))
+    await expect(args.onAddToDraft).toHaveBeenCalledWith(['b4'])
+    await expect(page.queryByRole('button', { name: 'Add to draft' })).toBeNull()
+    await userEvent.click(page.getByRole('tab', { name: 'Earlier drafts' }))
+    await expect(page.getByText('Added “Queue changes on the device.”', { exact: false })).toBeVisible()
+    await expect(page.queryByText('Version 1')).toBeNull()
+    // the list groups the comment on the brainstorm apart from the file's
+    await userEvent.click(page.getByRole('tab', { name: /Comments/ }))
+    await expect(page.getByRole('heading', { name: 'On the brainstorm · 1' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'No longer in the text · 1' })).toBeVisible()
+  },
+}
+
+// A brainstorm just started: an empty page, and how to comment once there's something to
+export const BrainstormNothingTypedYet: Story = {
+  args: { versions: noVersions, source: '', comments: [], addToReview: false, brainstorm: { onComment: fn() } },
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement)
+    await expect(page.getByText(/No comments yet/)).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Comment on the brainstorm' })).toBeVisible()
+  },
+}

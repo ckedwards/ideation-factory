@@ -6,5 +6,6 @@ export {
   type MarkdownEditorProps,
   preloadMarkdownEditor,
 } from './MarkdownEditor.tsx'
-export type { Action, Flavor, PageMark } from './milkdown.ts'
+export type { Action, Flavor, PageMark, WholeBlockAt, WordsAt } from './milkdown.ts'
 export { shrinkToFit, UploadRefused } from './uploads.ts'
+export { editorLocator } from './locator.ts'
